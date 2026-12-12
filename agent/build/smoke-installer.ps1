@@ -26,7 +26,9 @@ if (Get-InstalledAgent) { throw 'a plain silent install must not start the agent
 
 # Self-update path: the agent runs the new installer with these arguments, then exits; the installer must start
 # the new version again (/RELAUNCH=1 → [Run] entry with Check: RelaunchRequested).
-Start-Process $setup.FullName -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', '/RELAUNCH=1', "/DIR=$dir" -Wait
+# Not -Wait: in PowerShell 7 it also waits for descendants, and the relaunched agent keeps running.
+$update = Start-Process $setup.FullName -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', '/RELAUNCH=1', "/DIR=$dir" -PassThru
+if (-not $update.WaitForExit(180000)) { throw 'update install did not finish in 3 minutes' }
 $relaunched = $null
 for ($i = 0; $i -lt 40 -and -not $relaunched; $i++) { Start-Sleep -Milliseconds 500; $relaunched = Get-InstalledAgent }
 if (-not $relaunched) { throw 'update install with /RELAUNCH=1 did not start the agent' }
