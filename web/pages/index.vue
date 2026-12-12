@@ -30,6 +30,8 @@ const confidences = ['exact', 'approximate', 'detected', 'unavailable'] as const
 
     <ScanBar @open-saved="savedOpen = true" />
 
+    <AgentUpdateBanner v-if="agent" />
+
     <NuxtLink v-if="!agent" to="/agent" class="cta card">
       <HwIcon name="download" :size="20" />
       <span><strong>{{ t('cta.title') }}</strong><span class="dim">{{ t('cta.text') }}</span></span>

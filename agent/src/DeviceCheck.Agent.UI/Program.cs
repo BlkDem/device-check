@@ -27,7 +27,16 @@ internal static class Program
         var settings = AgentSettings.Load(Path.Combine(AppContext.BaseDirectory, AgentSettings.FileName), args);
         var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
-        using var tray = new TrayApp(settings, version, openRequest);
+        // The updater releases the single-instance mutex right before it starts the installer (which waits for it).
+        bool released = false;
+        void ReleaseInstance()
+        {
+            if (released) return;
+            released = true;
+            mutex.ReleaseMutex();
+        }
+
+        using var tray = new TrayApp(settings, version, openRequest, ReleaseInstance);
         Application.Run(tray);
         GC.KeepAlive(mutex);
         return 0;

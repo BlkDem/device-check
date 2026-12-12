@@ -16,6 +16,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\agent.ico" LogicalName="agent.ico" />
+    <!-- Public key the update manifest (latest.json) must be signed with; the release signs with the matching secret. -->
+    <EmbeddedResource Include="..\..\build\manifest-public-key.txt" LogicalName="manifest-public-key.txt" />
     <!-- Static build of the site (web/.output/public), produced by build/publish.ps1. Optional for local builds. -->
     <EmbeddedResource Include="Assets\site.zip" LogicalName="site.zip" Condition="Exists('Assets\site.zip')" />
   </ItemGroup>

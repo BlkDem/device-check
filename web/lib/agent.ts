@@ -16,8 +16,20 @@ export interface AgentStatus {
   agent_version: string
   schema_version: string
   last_scan: { id: string; created_at: string } | null
-  /** 'hardware', 'storage_health' (agent ≥ 0.2), 'memory_benchmark' (agent ≥ 0.4) */
+  /** 'hardware', 'storage_health' (agent ≥ 0.2), 'memory_benchmark' (agent ≥ 0.4), 'update' (agent ≥ 0.5) */
   features?: string[]
+  /** Agent ≥ 0.5: newer release found by the agent's daily check; null when up to date */
+  update?: AgentUpdate | null
+}
+
+export interface AgentUpdate {
+  version: string
+  release_url: string | null
+  /** Download page for builds that cannot update themselves (portable) */
+  download_url: string
+  /** Installer build with a signed manifest: the agent can install it itself */
+  can_install: boolean
+  installing: boolean
 }
 
 /** Agent collector ids, in the order the agent reports them (report.diagnostics.collectors). */
@@ -111,3 +123,9 @@ export async function agentLastMemoryBenchmark(link: AgentLink): Promise<MemoryB
     throw e
   }
 }
+
+/**
+ * Asks the agent to install its update. The agent downloads and verifies the installer (up to a minute), answers,
+ * then exits; the installer replaces it and starts the new version, which opens the dashboard again.
+ */
+export const agentInstallUpdate = (link: AgentLink) => call<{ status: 'installing' }>(link, '/api/update/install', 'POST', 180_000)

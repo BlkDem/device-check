@@ -8,7 +8,8 @@
     device-check-agent-<ver>-<rid>-portable.zip            DeviceCheck.Agent.exe (tray) with the .NET runtime inside
     device-check-agent-<ver>-<rid>-framework.zip           tray + console, needs .NET 10 Desktop and ASP.NET Core runtimes
     device-check-agent-cli-<ver>-<rid>.zip                 console collector (hardware + storage), runtime inside
-    SHA256SUMS.txt, latest.json                            checksums and the manifest the site reads
+    SHA256SUMS.txt, latest.json                            checksums and the manifest the site and the agent's updater read
+    latest.json.sig                                        ECDSA P-256 signature of latest.json (with -SignManifest)
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File agent/build/publish.ps1 -Installer
@@ -23,6 +24,8 @@ param(
     [switch]$SkipTests,
     # Embedded dashboard: the site's static build inside the tray app (skip only for quick local builds).
     [switch]$NoSite,
+    # Sign latest.json for the updater (key: PEM in $env:MANIFEST_SIGNING_KEY). Unsigned manifests are never installed by the agent.
+    [switch]$SignManifest,
     # Microsoft Store product identity (Partner Center → Product management → Product identity).
     [string]$MsixIdentityName = 'DeviceCheck.Agent',
     [string]$MsixPublisher = 'CN=DeviceCheck',
@@ -149,6 +152,11 @@ $manifest = [ordered]@{
     release_url = "https://github.com/BlkDem/device-check/releases/tag/v$Version"
     files = @($entries)
 }
-[IO.File]::WriteAllText((Join-Path $dist 'latest.json'), ($manifest | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
+$latest = Join-Path $dist 'latest.json'
+[IO.File]::WriteAllText($latest, ($manifest | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
+if ($SignManifest) {
+    # Verified against agent/build/manifest-public-key.txt, the key embedded in the agent.
+    Invoke-Dotnet run (Join-Path $PSScriptRoot 'ManifestSign.cs') -- $latest (Join-Path $PSScriptRoot 'manifest-public-key.txt')
+}
 
 foreach ($e in $entries) { '{0,-58} {1,8:N1} MB' -f $e.name, ($e.size_bytes / 1MB) }

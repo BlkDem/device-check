@@ -1,4 +1,4 @@
-import { AGENT_STEPS, agentLastMemoryBenchmark, agentReport, agentRunMemoryBenchmark, agentStatus, agentStorage, AgentError, forgetAgentLink, takeAgentLink, type AgentLink } from '~/lib/agent'
+import { AGENT_STEPS, agentInstallUpdate, agentLastMemoryBenchmark, agentReport, agentRunMemoryBenchmark, agentStatus, agentStorage, AgentError, forgetAgentLink, takeAgentLink, type AgentLink, type AgentUpdate } from '~/lib/agent'
 import type { MemoryBenchmarkReport } from '~/lib/benchmark'
 import { runBrowserScan, SCAN_STEPS, type StepStatus } from '~/lib/collectors'
 import type { StorageHealthReport } from '~/lib/storage'
@@ -10,6 +10,7 @@ export interface AgentConnection {
   link: AgentLink
   version: string
   features: string[]
+  update: AgentUpdate | null
 }
 
 const pending = (ids: readonly string[]) => Object.fromEntries(ids.map((s) => [s, 'pending' as StepStatus]))
@@ -30,6 +31,34 @@ export function useScan() {
   const storageStatus = useState<'idle' | 'loading' | 'done' | 'error'>('storageStatus', () => 'idle')
   const memBench = useState<MemoryBenchmarkReport | null>('memBench', () => null)
   const memBenchStatus = useState<'idle' | 'running' | 'done' | 'error'>('memBenchStatus', () => 'idle')
+  const updateStatus = useState<'idle' | 'installing' | 'error'>('updateStatus', () => 'idle')
+  const updateError = useState<string | null>('updateError', () => null)
+
+  /** Re-reads /api/status: the agent's update check runs a few seconds after it starts, and then daily. */
+  async function refreshAgentStatus() {
+    const conn = agent.value
+    if (!conn || updateStatus.value === 'installing') return
+    try {
+      const s = await agentStatus(conn.link)
+      agent.value = { ...conn, version: s.agent_version, features: s.features ?? conn.features, update: s.update ?? null }
+    } catch {}
+  }
+
+  /** Installs the agent update (installer builds only). The agent restarts and opens a new dashboard tab. */
+  async function installUpdate() {
+    const conn = agent.value
+    if (!conn?.update?.can_install || updateStatus.value === 'installing') return
+    updateStatus.value = 'installing'
+    updateError.value = null
+    try {
+      await agentInstallUpdate(conn.link)
+      // The agent is about to exit: this tab's token dies with it, the new version opens its own tab.
+      forgetAgentLink()
+    } catch (e) {
+      updateStatus.value = 'error'
+      updateError.value = e instanceof AgentError ? e.code : 'unknown'
+    }
+  }
 
   /** Runs the agent's memory benchmark. Never started automatically: it loads every core for ~10 s. */
   async function runMemoryBenchmark() {
@@ -117,12 +146,16 @@ export function useScan() {
     if (!link || agent.value) return
     try {
       const s = await agentStatus(link)
-      agent.value = { link, version: s.agent_version, features: s.features ?? ['hardware'] }
+      agent.value = { link, version: s.agent_version, features: s.features ?? ['hardware'], update: s.update ?? null }
       agentLost.value = false
     } catch {
       forgetAgentLink()
       agentLost.value = true
       return
+    }
+    if (agent.value.features.includes('update') && import.meta.client) {
+      setTimeout(refreshAgentStatus, 15_000)
+      setInterval(refreshAgentStatus, 30 * 60_000)
     }
     if (status.value === 'scanning') return
     status.value = 'scanning'
@@ -137,7 +170,8 @@ export function useScan() {
     memBenchStatus.value = 'idle'
   }
 
-  return { report, origin, status, steps, stepIds, agent, agentLost, storage, storageStatus, memBench, memBenchStatus, runMemoryBenchmark, scan, show, connectAgent }
+  return { report, origin, status, steps, stepIds, agent, agentLost, storage, storageStatus, memBench, memBenchStatus, runMemoryBenchmark,
+    updateStatus, updateError, installUpdate, refreshAgentStatus, scan, show, connectAgent }
 }
 
 export function downloadJson(r: HardwareReport) {

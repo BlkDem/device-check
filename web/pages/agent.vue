@@ -124,7 +124,7 @@ const rows = ['cpu', 'memory', 'board', 'gpu', 'storage', 'health', 'display'] a
       <div class="card col">
         <h2>{{ t('agent.faq') }}</h2>
         <dl>
-          <template v-for="i in 4" :key="i"><dt>{{ t(`agent.q${i}`) }}</dt><dd>{{ t(`agent.a${i}`) }}</dd></template>
+          <template v-for="i in 5" :key="i"><dt>{{ t(`agent.q${i}`) }}</dt><dd>{{ t(`agent.a${i}`) }}</dd></template>
         </dl>
       </div>
     </section>

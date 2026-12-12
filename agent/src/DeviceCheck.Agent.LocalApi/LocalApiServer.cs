@@ -38,6 +38,15 @@ public sealed class LocalApiOptions
     /// <summary>Last memory benchmark result of this run (JSON), or null.</summary>
     public Func<string?>? LatestMemoryBenchmark { get; init; }
 
+    /// <summary>Available update for /api/status (null = up to date / not checked). Null provider = updates disabled.</summary>
+    public Func<object?>? Update { get; init; }
+
+    /// <summary>
+    /// Installs the available update: downloads and verifies it, then the agent restarts through the installer.
+    /// Returns "installing" or an error code (no_update, not_installable, not_verified, download_failed...).
+    /// </summary>
+    public Func<CancellationToken, Task<string>>? InstallUpdate { get; init; }
+
     /// <summary>Dashboard served by the agent itself at "/" (same origin as the API: no browser local-network prompt).</summary>
     public IStaticSite? Site { get; init; }
 }
@@ -184,7 +193,7 @@ public sealed class LocalApiServer : IAsyncDisposable
             case "/api/version" when get:
                 await Json(res, new { _options.AgentVersion, SchemaVersion = SchemaInfo.Version, ApiVersion });
                 return;
-            case "/api/status" or "/api/version" or "/api/scan" or "/api/report" or "/api/storage" or "/api/memory/benchmark":
+            case "/api/status" or "/api/version" or "/api/scan" or "/api/report" or "/api/storage" or "/api/memory/benchmark" or "/api/update/install":
             case var p when p.StartsWith("/api/report/", StringComparison.Ordinal):
                 break;
             default:
@@ -238,6 +247,15 @@ public sealed class LocalApiServer : IAsyncDisposable
             res.ContentType = "application/json; charset=utf-8";
             await res.WriteAsync(json, Encoding.UTF8);
         }
+        else if (path == "/api/update/install" && post)
+        {
+            if (_options.InstallUpdate is null) { await Error(res, 404, "not_available"); return; }
+            string code;
+            try { code = await _options.InstallUpdate(_lifetime.Token); }
+            catch (Exception e) when (e is not OperationCanceledException) { code = "download_failed"; }
+            if (code == "installing") await Json(res, new { Status = code });
+            else await Error(res, code is "no_update" ? 409 : code is "not_installable" or "not_verified" ? 422 : 502, code);
+        }
         else if (path.StartsWith("/api/report/", StringComparison.Ordinal) && get)
         {
             var id = path["/api/report/".Length..];
@@ -246,7 +264,7 @@ public sealed class LocalApiServer : IAsyncDisposable
         }
         else
         {
-            res.Headers.Allow = path switch { "/api/scan" => "POST", "/api/memory/benchmark" => "GET, POST", _ => "GET" };
+            res.Headers.Allow = path switch { "/api/scan" or "/api/update/install" => "POST", "/api/memory/benchmark" => "GET, POST", _ => "GET" };
             await Error(res, 405, "method_not_allowed");
         }
     }
@@ -286,6 +304,7 @@ public sealed class LocalApiServer : IAsyncDisposable
             SchemaVersion = SchemaInfo.Version,
             LastScan = last is null ? null : new { last.Scan.Id, last.Scan.CreatedAt },
             Features = Features(),
+            Update = _options.Update?.Invoke(),
         };
     }
 
@@ -294,6 +313,7 @@ public sealed class LocalApiServer : IAsyncDisposable
         var f = new List<string> { "hardware" };
         if (_options.StorageHealth is not null) f.Add("storage_health");
         if (_options.MemoryBenchmark is not null) f.Add("memory_benchmark");
+        if (_options.Update is not null) f.Add("update");
         return [.. f];
     }
 

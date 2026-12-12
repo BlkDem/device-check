@@ -5,7 +5,7 @@ namespace DeviceCheck.Agent.UI;
 
 /// <summary>
 /// Optional settings: DeviceCheck.Agent.json next to the EXE (portable, never written by the app) and command line.
-/// <code>{ "site_url": "https://…", "allowed_origins": ["https://…"], "port": 47615, "open_site_on_start": true }</code>
+/// <code>{ "site_url": "https://…", "allowed_origins": ["https://…"], "port": 47615, "open_site_on_start": true, "check_updates": true }</code>
 /// </summary>
 internal sealed class AgentSettings
 {
@@ -16,6 +16,23 @@ internal sealed class AgentSettings
     public List<string> AllowedOrigins { get; set; } = [];
     public int Port { get; set; } = 47615;
     public bool OpenSiteOnStart { get; set; } = true;
+
+    /// <summary>Daily check of latest.json on the download server (the agent's only network request). Off: "check_updates": false or --no-update-check.</summary>
+    public bool CheckUpdates { get; set; } = true;
+
+    /// <summary>
+    /// Manifest location (a mirror, or a local server for testing): https, or http on the loopback address only.
+    /// Whatever the source, the manifest must carry a signature made with the key embedded in the agent.
+    /// </summary>
+    public string? UpdateUrl { get; set; }
+
+    /// <summary>--update: check right away and install the update if there is one (installer builds).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool UpdateNow { get; set; }
+
+    /// <summary>Validated manifest URL.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Uri UpdateManifestUrl { get; private set; } = Updates.UpdateService.DefaultManifestUrl;
 
     /// <summary>
     /// "local": the dashboard embedded in the agent at http://127.0.0.1:port/ (default; the browser never calls
@@ -49,6 +66,8 @@ internal sealed class AgentSettings
                 case "--site" when i + 1 < args.Count: s.SiteUrl = args[++i]; s.Dashboard = "site"; break;
                 case "--port" when i + 1 < args.Count && int.TryParse(args[i + 1], out var p): s.Port = p; i++; break;
                 case "--no-open": s.OpenSiteOnStart = false; break;
+                case "--no-update-check": s.CheckUpdates = false; break;
+                case "--update": s.UpdateNow = true; s.OpenSiteOnStart = false; break;
             }
         }
 
@@ -59,6 +78,12 @@ internal sealed class AgentSettings
             site = new Uri(DefaultSite);
         }
         if (s.Port is < 0 or > 65535) s.Port = 47615;
+        if (s.UpdateUrl is not null)
+        {
+            if (Uri.TryCreate(s.UpdateUrl, UriKind.Absolute, out var u) && (u.Scheme == "https" || (u.Scheme == "http" && u.IsLoopback)))
+                s.UpdateManifestUrl = u;
+            else s.Warnings.Add($"update_url must be https (or http on 127.0.0.1): {s.UpdateUrl}");
+        }
         if (s.Dashboard is not ("local" or "site")) s.Dashboard = "local";
 
         // The site itself is always allowed, over http and https (the server answers on both);

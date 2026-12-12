@@ -14,7 +14,7 @@
 - `agent/build/publish.ps1 -Installer -Msix`: тесты, сборка сайта, встроенная в агента как дашборд, установщик Inno Setup, ZIP-архивы и пакет MSIX для Microsoft Store;
 - smoke-тест: тихая установка, запуск консольной версии, удаление;
 - GitHub Release;
-- выкладка в `downloads/agent/` на сайте вместе с `latest.json`. Его читает страница `/agent`; предыдущая версия удаляется;
+- выкладка в `downloads/agent/` на сайте вместе с `latest.json` и его подписью `latest.json.sig`. Манифест читают страница `/agent` и сам агент (проверка обновлений); предыдущая версия удаляется;
 - пакет MSIX — отдельный артефакт `store-package`: он загружается в Partner Center, см. [agent/msix/README.md](../agent/msix/README.md).
 
 Переменные репозитория (`gh variable set …`):
@@ -39,6 +39,8 @@ bash deploy/setup-deploy-key.sh
 - записывает секреты репозитория `DEPLOY_SSH_KEY`, `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_KNOWN_HOSTS`.
 
 Нужны SSH-доступ к `user1@fp.cloud28.umolab.ru` и `gh`, авторизованный в репозитории.
+
+Ключ подписи манифеста обновлений — секрет `MANIFEST_SIGNING_KEY`: PEM, ECDSA P-256. Публичная половина лежит в `agent/build/manifest-public-key.txt` и зашита в агента. Без секрета релиз не соберётся: `publish.ps1 -SignManifest` падает. Резервную копию приватного ключа храните вне репозитория, например в менеджере паролей. Если ключ потерян, нужен новый: его публичную половину добавляют в `manifest-public-key.txt` и выпускают с ней агента. Версии со старым ключом тогда не смогут обновиться сами, только вручную.
 
 Отозвать доступ: удалить строку `github-actions device-check deploy` из `~/.ssh/authorized_keys` на сервере.
 

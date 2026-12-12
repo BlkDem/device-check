@@ -1,7 +1,7 @@
 name: Release agent
 
 # Tag vX.Y.Z → tests, installer + portable ZIPs, install/uninstall smoke test, GitHub Release,
-# files + latest.json → https://device-check.umolab.ru/downloads/agent/ (read by the /agent page).
+# files + latest.json (+ signature) → https://device-check.umolab.ru/downloads/agent/ (read by the /agent page and the agent's updater).
 on:
   push:
     tags: ['v*.*.*']
@@ -33,8 +33,10 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Inno Setup
         run: choco install innosetup -y --no-progress
-      - name: Build (tests, embedded dashboard, installer, ZIPs, Store package, latest.json)
-        run: ./agent/build/publish.ps1 -Installer -Version ${{ steps.v.outputs.version }} -Msix -MsixIdentityName "${{ vars.MSIX_IDENTITY_NAME || 'DeviceCheck.Agent' }}" -MsixPublisher "${{ vars.MSIX_PUBLISHER || 'CN=DeviceCheck' }}" -MsixPublisherDisplayName "${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || 'Device Check' }}"
+      - name: Build (tests, embedded dashboard, installer, ZIPs, Store package, signed latest.json)
+        env:
+          MANIFEST_SIGNING_KEY: ${{ secrets.MANIFEST_SIGNING_KEY }}
+        run: ./agent/build/publish.ps1 -Installer -SignManifest -Version ${{ steps.v.outputs.version }} -Msix -MsixIdentityName "${{ vars.MSIX_IDENTITY_NAME || 'DeviceCheck.Agent' }}" -MsixPublisher "${{ vars.MSIX_PUBLISHER || 'CN=DeviceCheck' }}" -MsixPublisherDisplayName "${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || 'Device Check' }}"
 
       - name: Smoke test — silent install, run, uninstall
         run: ./agent/build/smoke-installer.ps1
@@ -54,6 +56,7 @@ jobs:
             agent/dist/*.zip
             agent/dist/SHA256SUMS.txt
             agent/dist/latest.json
+            agent/dist/latest.json.sig
           if-no-files-found: error
 
   publish:
@@ -106,4 +109,6 @@ jobs:
         run: |
           curl -fsS https://device-check.umolab.ru/downloads/agent/latest.json | tee latest.json
           test "$(jq -r .version latest.json)" = "${{ needs.build.outputs.version }}"
+          # The updater refuses manifests without a valid signature: it must be published next to latest.json.
+          curl -fsS https://device-check.umolab.ru/downloads/agent/latest.json.sig | base64 -d | wc -c | grep -qx 64
           curl -fsSI "https://device-check.umolab.ru/downloads/agent/$(jq -r '.files[] | select(.kind=="installer") | .name' latest.json)" | head -1

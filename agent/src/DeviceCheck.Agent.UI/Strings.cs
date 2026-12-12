@@ -27,5 +27,12 @@ internal static class Strings
     public static string ApiFailed(string msg) => L($"Локальный API не запущен: {msg}. Сайт не сможет получить отчёт.",
         $"Local API did not start: {msg}. The site cannot fetch the report.");
     public static string SaveFilter => L("Отчёт Device Check (*.json)|*.json", "Device Check report (*.json)|*.json");
+    public static string UpdateTo(string v) => L($"Обновить до версии {v}", $"Update to version {v}");
+    public static string DownloadUpdate(string v) => L($"Скачать версию {v}…", $"Download version {v}…");
+    public static string UpdateAvailable(string v) => L($"Доступна версия {v}. Обновление — в меню значка.", $"Version {v} is available. Update from the icon menu.");
+    public static string UpdateAvailablePortable(string v) => L($"Доступна версия {v}. Скачать — в меню значка.", $"Version {v} is available. Download it from the icon menu.");
+    public static string UpToDate(string v) => L($"Установлена последняя версия ({v})", $"You have the latest version ({v})");
+    public static string Updating => L("Загрузка обновления…", "Downloading the update…");
+    public static string UpdateFailed(string msg) => L($"Обновление не удалось: {msg}", $"Update failed: {msg}");
     public static string SaveFailed(string msg) => L($"Не удалось сохранить: {msg}", $"Could not save: {msg}");
 }

@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
   Installer smoke test (CI): silent per-user install into a temp folder, run the installed console agent
-  (hardware + storage reports), silent uninstall, check that nothing is left behind.
+  (hardware + storage reports), reinstall the way the self-updater does (/RELAUNCH=1 must start the agent again),
+  silent uninstall, check that nothing is left behind.
 #>
 param([string]$Dist = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist'))
 
@@ -19,6 +20,19 @@ if ($hw.schema_version -ne '1.0') { throw 'installed agent: bad hardware report'
 $st = & (Join-Path $dir 'DeviceCheck.Agent.Cli.exe') storage --json --quiet | ConvertFrom-Json
 if ($st.kind -ne 'storage_health') { throw 'installed agent: bad storage report' }
 "installed agent works: CPU '$($hw.cpu.model.value)', $($st.storage_health.devices.Count) disk(s), $((Get-ChildItem $dir).Count) files"
+
+function Get-InstalledAgent { Get-Process DeviceCheck.Agent -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($dir, [StringComparison]::OrdinalIgnoreCase) } }
+if (Get-InstalledAgent) { throw 'a plain silent install must not start the agent' }
+
+# Self-update path: the agent runs the new installer with these arguments, then exits; the installer must start
+# the new version again (/RELAUNCH=1 → [Run] entry with Check: RelaunchRequested).
+Start-Process $setup.FullName -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', '/RELAUNCH=1', "/DIR=$dir" -Wait
+$relaunched = $null
+for ($i = 0; $i -lt 40 -and -not $relaunched; $i++) { Start-Sleep -Milliseconds 500; $relaunched = Get-InstalledAgent }
+if (-not $relaunched) { throw 'update install with /RELAUNCH=1 did not start the agent' }
+"update relaunch: ok (pid $($relaunched.Id))"
+$relaunched | Stop-Process -Force
+Start-Sleep -Seconds 1
 
 Start-Process (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
 Start-Sleep -Seconds 3 # the uninstaller finishes removing itself from a temp copy

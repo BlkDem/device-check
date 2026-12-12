@@ -422,7 +422,7 @@ export default {
   'enum.miracast': 'Miracast (wireless)',
   'enum.displayport-usb-tunnel': 'DisplayPort over USB-C',
   // Agent page, drive health
-  'privacy.l6': 'The Windows Agent works only on your computer: the page gets the report from 127.0.0.1 with a one-time token, nothing is sent to the server. Serial numbers, computer name and MAC addresses are not collected.',
+  'privacy.l6': 'The Windows Agent works only on your computer: the page gets the report from 127.0.0.1 with a one-time token, nothing is sent to the server. Serial numbers, computer name and MAC addresses are not collected. Its only network request is a daily update check: it downloads the public file latest.json, without any identifiers; it can be turned off ("check_updates": false).',
   'nav.agent': 'Agent',
   'dash.subtitle_agent': 'Data comes from the Windows Agent on this computer. Nothing is sent anywhere.',
   'cta.title': 'Want the full report?',
@@ -575,8 +575,8 @@ export default {
   'agent.row.display.browser': 'current screen only',
   'agent.row.display.agent': 'all monitors, model, size, real refresh rate, connection',
   'agent.safety': 'Safety and privacy',
-  'agent.safe1': 'Read-only: no drivers, services, writes to disks or system changes.',
-  'agent.safe2': 'Nothing is sent to the server: the page reads the report from 127.0.0.1 in your browser.',
+  'agent.safe1': 'Read-only: no drivers, services, writes to disks or system changes. An update is downloaded only when you click «Update».',
+  'agent.safe2': 'Nothing is sent to the server: the page reads the report from 127.0.0.1 in your browser. The only request the agent makes is a daily anonymous update check, and it can be turned off.',
   'agent.safe3': 'The local API answers only this site and only with the one-time token from the tray link.',
   'agent.safe4': 'Serial numbers, computer name and MAC addresses are not collected.',
   'agent.safe5': 'Open source: the code and every build are on GitHub, checksums are published.',
@@ -589,6 +589,8 @@ export default {
   'agent.a3': 'Open the site from the tray menu (or click the icon): the link carries the connection token. Chrome may ask to allow access to local network devices — allow it.',
   'agent.q4': 'How do I remove it?',
   'agent.a4': 'Exit from the tray menu. Installed version: Settings → Apps → Device Check Agent. Portable: just delete the folder.',
+  'agent.q5': 'How do I update it?',
+  'agent.a5': 'The agent checks once a day whether a new version is out and shows it in the tray menu and on the dashboard. The installed version updates itself in one click: it installs only a release signed by Device Check whose checksum matches. Portable: download the new ZIP here. Store and winget versions update through the Store and winget upgrade.',
   // Memory: profile, timings, bandwidth test
   'f.profile': 'Memory profile',
   'f.theoretical_bandwidth_bytes_per_sec': 'Theoretical bandwidth',
@@ -656,4 +658,14 @@ export default {
   'mb.peak': 'Theoretical',
   'mb.threads': '{n} threads',
   'mb.buffer': 'buffer {size}',
+  // Agent updates
+  'upd.available': 'Agent {v} is available (you have {current})',
+  'upd.install_hint': 'The agent downloads the signed installer, updates itself and opens the dashboard again.',
+  'upd.download_hint': 'This copy cannot update itself (portable version): download the new one from the site.',
+  'upd.installing': 'Downloading and checking the update… The agent will restart and open a new dashboard tab; this one can be closed.',
+  'upd.installing_short': 'Updating…',
+  'upd.install': 'Update',
+  'upd.download': 'Download',
+  'upd.whats_new': 'What is new',
+  'upd.failed': 'The update did not go through:',
 } as Record<string, string>

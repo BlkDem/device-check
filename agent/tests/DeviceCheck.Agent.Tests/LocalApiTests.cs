@@ -18,6 +18,9 @@ public sealed class LocalApiTests : IAsyncLifetime
     private int StorageCalls;
     private int BenchmarkCalls;
     private string? LastBenchmark;
+    private object? AvailableUpdate;
+    private string InstallResult = "installing";
+    private int InstallCalls;
 
     public async Task InitializeAsync()
     {
@@ -29,6 +32,8 @@ public sealed class LocalApiTests : IAsyncLifetime
             StorageHealth = async _ => { StorageCalls++; await Task.Yield(); return """{"kind":"storage_health"}"""; },
             MemoryBenchmark = async _ => { BenchmarkCalls++; await Task.Yield(); return LastBenchmark = """{"kind":"memory_benchmark"}"""; },
             LatestMemoryBenchmark = () => LastBenchmark,
+            Update = () => AvailableUpdate,
+            InstallUpdate = _ => { InstallCalls++; return Task.FromResult(InstallResult); },
         });
         _http = new HttpClient { BaseAddress = new Uri(_api.BaseUrl) };
     }
@@ -153,6 +158,48 @@ public sealed class LocalApiTests : IAsyncLifetime
 
         var status = await Body(await _http.SendAsync(Req(HttpMethod.Get, "/api/status", auth: false)));
         Assert.Contains("memory_benchmark", status["features"]!.AsArray().Select(x => (string?)x));
+    }
+
+    [Fact]
+    public async Task Update_status_and_install()
+    {
+        var s = await Body(await _http.SendAsync(Req(HttpMethod.Get, "/api/status", auth: false)));
+        Assert.Null(s["update"]);
+        Assert.Contains("update", s["features"]!.AsArray().Select(x => (string?)x));
+
+        AvailableUpdate = new { Version = "0.5.0", CanInstall = true };
+        s = await Body(await _http.SendAsync(Req(HttpMethod.Get, "/api/status", auth: false)));
+        Assert.Equal("0.5.0", (string?)s["update"]!["version"]);
+        Assert.True((bool)s["update"]!["can_install"]!);
+
+        // Installing needs the token, and only POST.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _http.SendAsync(Req(HttpMethod.Post, "/api/update/install", auth: false))).StatusCode);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, (await _http.SendAsync(Req(HttpMethod.Get, "/api/update/install"))).StatusCode);
+        Assert.Equal(0, InstallCalls);
+
+        var ok = await _http.SendAsync(Req(HttpMethod.Post, "/api/update/install", origin: Site));
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Equal("installing", (string?)(await Body(ok))["status"]);
+
+        InstallResult = "not_verified";
+        var refused = await _http.SendAsync(Req(HttpMethod.Post, "/api/update/install"));
+        Assert.Equal((HttpStatusCode)422, refused.StatusCode);
+        Assert.Equal("not_verified", (string?)(await Body(refused))["error"]);
+        InstallResult = "no_update";
+        Assert.Equal(HttpStatusCode.Conflict, (await _http.SendAsync(Req(HttpMethod.Post, "/api/update/install"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Update_endpoint_is_absent_when_checks_are_off()
+    {
+        await using var bare = await LocalApiServer.StartAsync(_scans, new LocalApiOptions { PreferredPort = 0 });
+        using var http = new HttpClient { BaseAddress = new Uri(bare.BaseUrl) };
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/update/install");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bare.Token);
+        Assert.Equal(HttpStatusCode.NotFound, (await http.SendAsync(req)).StatusCode);
+        var status = JsonNode.Parse(await http.GetStringAsync("/api/status"))!;
+        Assert.DoesNotContain("update", status["features"]!.AsArray().Select(x => (string?)x));
+        Assert.Null(status["update"]);
     }
 
     [Fact]
