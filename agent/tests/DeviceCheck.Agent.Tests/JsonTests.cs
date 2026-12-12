@@ -144,10 +144,12 @@ public class JsonTests
     public async Task Units_are_part_of_numeric_field_names()
     {
         // Numeric hardware quantities must carry a unit suffix; plain counts are listed explicitly.
-        string[] units = ["_bytes", "_mhz", "_mts", "_mv", "_mm", "_in", "_seconds", "_kb", "_bits", "_hz", "_nm", "_w"];
+        string[] units = ["_bytes", "_mhz", "_mts", "_mv", "_mm", "_in", "_seconds", "_kb", "_bits", "_hz", "_nm", "_w", "_bytes_per_sec"];
         string[] counts = ["sockets", "cores_physical", "cores_performance", "cores_efficiency", "threads_logical", "slots_total",
             "slots_used", "slots_free", "modules_detected", "rank", "smbios_memory_type", "disk_number", "manufacture_year",
-            "physical_sector_bytes", "logical_sector_bytes", "rpm"];
+            "physical_sector_bytes", "logical_sector_bytes", "rpm",
+            // memory timings are counts of memory clock cycles
+            "cas_latency", "trcd", "trp", "tras", "trc", "trfc", "trrd_s", "trrd_l", "tfaw", "twr", "tcwl"];
         var root = JsonNode.Parse(ReportJson.Serialize(await Report()))!;
 
         var offenders = new List<string>();

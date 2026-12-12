@@ -17,6 +17,7 @@ internal static class Program
 
         Usage: DeviceCheck.Agent.Cli [options]
                DeviceCheck.Agent.Cli storage [--json] [--out <file|dir>] [--quick]   storage health (storage --help)
+               DeviceCheck.Agent.Cli memory-bench [--json] [--out <file|dir>]        memory bandwidth / latency (memory-bench --help)
           --out <file|dir>   Save the HardwareReport JSON (a directory gets device-check-report-YYYY-MM-DD-HH-mm.json)
           --json             Print the JSON to stdout instead of the summary
           --compact          Compact JSON (with --json/--out)
@@ -29,6 +30,7 @@ internal static class Program
     {
         Console.OutputEncoding = new UTF8Encoding(false);
         if (args is ["storage", ..]) return await StorageCommand.RunAsync(args[1..]);
+        if (args is ["memory-bench", ..]) return await MemoryBenchCommand.RunAsync(args[1..]);
         string? outPath = null;
         bool json = false, compact = false, quiet = false;
         int timeoutSec = 20;
@@ -114,8 +116,9 @@ internal static class Summary
         Console.WriteLine($"Board     {V(r.Motherboard.Manufacturer)} {r.Motherboard.Model.Value}  BIOS {r.Motherboard.BiosVersion.Value} ({r.Motherboard.BiosDate.Value}, {r.Motherboard.FirmwareType.Value})");
         Console.WriteLine($"System    {r.Motherboard.SystemManufacturer.Value} {r.Motherboard.SystemModel.Value}");
         Console.WriteLine($"Memory    {Gib(r.Memory.TotalBytes.Value)} {r.Memory.MemoryType.Value} @ {r.Memory.SpeedMts.Value} MT/s, slots {r.Memory.SlotsUsed.Value}/{r.Memory.SlotsTotal.Value}, channels {r.Memory.Channels.Value ?? "unknown"}");
+        Console.WriteLine($"          profile {V(r.Memory.Profile)}, peak {(r.Memory.TheoreticalBandwidthBytesPerSec.Value is long pk ? $"{pk / 1e9:0.0} GB/s" : "—")}, timings {V(r.Memory.Timings.CasLatency)}");
         foreach (var m in r.Memory.Modules)
-            Console.WriteLine($"          {m.Slot.Value,-14} {Gib(m.SizeBytes.Value),-10} {m.MemoryType.Value} {m.SpeedMts.Value}/{m.RatedSpeedMts.Value} MT/s {m.Manufacturer.Value} {m.PartNumber.Value}{(m.Soldered.Value == true ? " [soldered]" : "")}");
+            Console.WriteLine($"          {m.Slot.Value,-14} {Gib(m.SizeBytes.Value),-10} {m.MemoryType.Value} {m.SpeedMts.Value}/{m.RatedSpeedMts.Value} MT/s {m.VoltageMv.Value} mV {m.Manufacturer.Value} {m.PartNumber.Value}{(m.PartSpeedMts.HasValue ? $" (part: {m.PartSpeedMts.Value} {m.PartTimings.Value})" : "")}{(m.Soldered.Value == true ? " [soldered]" : "")}");
         foreach (var g in r.Gpu)
             Console.WriteLine($"GPU       {g.Model.Value} [{g.AdapterType.Value}] VRAM {Gib(g.DedicatedVramBytes.Value)}, shared {Gib(g.SharedMemoryBytes.Value)}, driver {g.DriverVersion.Value}");
         foreach (var d in r.Storage)

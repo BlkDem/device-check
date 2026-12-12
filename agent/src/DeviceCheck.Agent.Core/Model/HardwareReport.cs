@@ -146,6 +146,15 @@ public sealed class MemorySection
     public Field<int?> BusWidthBits { get; set; } = F.None<int?>();
     public Field<bool?> Ecc { get; set; } = F.None<bool?>();
     public Field<long?> MaxCapacityBytes { get; set; } = F.None<long?>();
+    /// <summary>
+    /// Operating profile: "jedec" (standard voltage and speed) | "xmp_expo" (XMP, EXPO or manual tuning).
+    /// Inferred from configured voltage and speed; the exact SPD profile needs SPD access (driver).
+    /// </summary>
+    public Field<string?> Profile { get; set; } = F.None<string?>();
+    /// <summary>Peak theoretical bandwidth = speed_mts × bus_width_bits / 8 (decimal bytes per second).</summary>
+    public Field<long?> TheoreticalBandwidthBytesPerSec { get; set; } = F.None<long?>();
+    /// <summary>Timings the memory controller currently runs. Read from controller registers (needs a driver).</summary>
+    public MemoryTimings Timings { get; set; } = new();
     /// <summary>Populated memory devices.</summary>
     public List<MemoryModule> Modules { get; set; } = [];
     /// <summary>Raw SMBIOS Type 17 view: every memory device record, populated or not.</summary>
@@ -179,6 +188,53 @@ public sealed class MemoryModule
     public Field<int?> VoltageMv { get; set; } = F.None<int?>();
     public Field<int?> MinVoltageMv { get; set; } = F.None<int?>();
     public Field<int?> MaxVoltageMv { get; set; } = F.None<int?>();
+    /// <summary>Data rate encoded in the part number (the kit's rated profile, not the current speed).</summary>
+    public Field<int?> PartSpeedMts { get; set; } = F.None<int?>();
+    /// <summary>Timings encoded in the part number, e.g. "CL30-38-38" (rated, not current).</summary>
+    public Field<string?> PartTimings { get; set; } = F.None<string?>();
+    /// <summary>Profiles stored in the module's SPD EEPROM (JEDEC, XMP, EXPO). Needs SMBus access (driver).</summary>
+    public Field<List<SpdProfile>?> SpdProfiles { get; set; } = F.None<List<SpdProfile>?>();
+}
+
+/// <summary>One operating point stored in SPD.</summary>
+public sealed class SpdProfile
+{
+    /// <summary>"jedec" | "xmp" | "expo".</summary>
+    public string Kind { get; set; } = "jedec";
+    /// <summary>e.g. "XMP 1", "EXPO 2", "JEDEC".</summary>
+    public string? Name { get; set; }
+    public int? SpeedMts { get; set; }
+    /// <summary>Primary timings in cycles: CL-tRCD-tRP-tRAS.</summary>
+    public string? Timings { get; set; }
+    public int? VoltageMv { get; set; }
+}
+
+/// <summary>
+/// Current memory timings, in memory clock cycles unless the name says otherwise.
+/// No OS or firmware interface reports them: they come from memory controller registers (AMD UMC, Intel MCHBAR),
+/// which needs a kernel driver. Without one every field is unavailable with reason <c>driver_required</c>.
+/// </summary>
+public sealed class MemoryTimings
+{
+    public const string RegistersSource = "memory controller registers";
+
+    private static Field<T> NoDriver<T>() => F.Unavailable<T>(RegistersSource, F.Reasons.DriverRequired);
+
+    public Field<int?> CasLatency { get; set; } = NoDriver<int?>();
+    public Field<int?> Trcd { get; set; } = NoDriver<int?>();
+    public Field<int?> Trp { get; set; } = NoDriver<int?>();
+    public Field<int?> Tras { get; set; } = NoDriver<int?>();
+    public Field<int?> Trc { get; set; } = NoDriver<int?>();
+    public Field<int?> Trfc { get; set; } = NoDriver<int?>();
+    public Field<int?> TrrdS { get; set; } = NoDriver<int?>();
+    public Field<int?> TrrdL { get; set; } = NoDriver<int?>();
+    public Field<int?> Tfaw { get; set; } = NoDriver<int?>();
+    public Field<int?> Twr { get; set; } = NoDriver<int?>();
+    public Field<int?> Tcwl { get; set; } = NoDriver<int?>();
+    /// <summary>"1T" | "2T".</summary>
+    public Field<string?> CommandRate { get; set; } = NoDriver<string?>();
+    /// <summary>Controller to memory clock ratio: "1:1" | "1:2" (Intel Gear 1/2, AMD UCLK=MEMCLK or /2).</summary>
+    public Field<string?> ControllerRatio { get; set; } = NoDriver<string?>();
 }
 
 public sealed class SmbiosMemorySlot

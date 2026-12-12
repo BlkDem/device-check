@@ -1,3 +1,4 @@
+import type { MemoryBenchmarkReport } from './benchmark'
 import type { StorageHealthReport } from './storage'
 import type { HardwareReport } from './types'
 
@@ -15,7 +16,7 @@ export interface AgentStatus {
   agent_version: string
   schema_version: string
   last_scan: { id: string; created_at: string } | null
-  /** 'hardware', 'storage_health' (agent ≥ 0.2) */
+  /** 'hardware', 'storage_health' (agent ≥ 0.2), 'memory_benchmark' (agent ≥ 0.4) */
   features?: string[]
 }
 
@@ -75,6 +76,7 @@ async function call<T>(link: AgentLink, path: string, method: 'GET' | 'POST' = '
     return (await r.json()) as T
   } catch (e) {
     if (e instanceof AgentError) throw e
+    if (e instanceof DOMException && e.name === 'AbortError') throw new AgentError('timeout')
     throw new AgentError('unreachable') // agent closed, blocked by the browser, or wrong port
   } finally {
     clearTimeout(timer)
@@ -96,3 +98,16 @@ export async function agentReport(link: AgentLink, fresh: boolean): Promise<Hard
 
 /** Storage health from the agent's monitor (agent ≥ 0.2; the agent caches it for 60 s). */
 export const agentStorage = (link: AgentLink) => call<StorageHealthReport>(link, '/api/storage')
+
+/** Runs the memory benchmark on the agent (about 10 s, joins a run in progress). */
+export const agentRunMemoryBenchmark = (link: AgentLink) => call<MemoryBenchmarkReport>(link, '/api/memory/benchmark', 'POST', 120_000)
+
+/** Last memory benchmark result of this agent run, or null if none yet. */
+export async function agentLastMemoryBenchmark(link: AgentLink): Promise<MemoryBenchmarkReport | null> {
+  try {
+    return await call<MemoryBenchmarkReport>(link, '/api/memory/benchmark')
+  } catch (e) {
+    if (e instanceof AgentError && e.code === 'no_result') return null
+    throw e
+  }
+}

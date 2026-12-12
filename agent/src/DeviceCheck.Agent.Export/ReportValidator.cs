@@ -76,6 +76,26 @@ public static class ReportValidator
         return errors;
     }
 
+    /// <summary>Structural validation of a MemoryBenchmarkReport JSON document (v1.0).</summary>
+    public static IReadOnlyList<string> ValidateMemoryBenchmark(string json)
+    {
+        JsonNode? root;
+        try { root = JsonNode.Parse(json); }
+        catch (JsonException e) { return [$"invalid JSON: {e.Message}"]; }
+        if (root is not JsonObject obj) return ["root must be an object"];
+
+        var errors = new List<string>();
+        foreach (var k in new[] { "schema_version", "kind", "collected_at", "scan", "memory_benchmark", "limitations" })
+            if (!obj.ContainsKey(k)) errors.Add($"missing top-level key '{k}'");
+        if ((string?)obj["schema_version"] != Benchmarks.MemoryBenchmarkSchema.Version) errors.Add($"schema_version must be \"{Benchmarks.MemoryBenchmarkSchema.Version}\"");
+        if ((string?)obj["kind"] != Benchmarks.MemoryBenchmarkSchema.Kind) errors.Add("kind must be 'memory_benchmark'");
+        if (!DateTimeOffset.TryParse((string?)obj["collected_at"], out _)) errors.Add("collected_at must be ISO-8601");
+        if (obj["memory_benchmark"] is not JsonObject) errors.Add("memory_benchmark must be an object");
+
+        Walk(obj, "$", errors);
+        return errors;
+    }
+
     /// <summary>Every object that looks like a Field must have value/source/confidence/collected_at and be consistent.</summary>
     private static void Walk(JsonNode node, string path, List<string> errors)
     {

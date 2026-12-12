@@ -62,6 +62,32 @@ public static class ReportJson
         return Path.GetFullPath(path);
     }
 
+    /// <summary>MemoryBenchmarkReport → JSON.</summary>
+    public static string Serialize(Benchmarks.MemoryBenchmarkReport report, bool indented = true)
+    {
+        var node = JsonSerializer.SerializeToNode(report, indented ? Options : CompactOptions)!;
+        ReportSanitizer.Sanitize(node);
+        return node.ToJsonString(indented ? Options : CompactOptions);
+    }
+
+    public static Benchmarks.MemoryBenchmarkReport? DeserializeMemoryBenchmark(string json) =>
+        JsonSerializer.Deserialize<Benchmarks.MemoryBenchmarkReport>(json, Options);
+
+    /// <summary>device-check-memory-benchmark-YYYY-MM-DD-HH-mm.json (local time).</summary>
+    public static string FileName(Benchmarks.MemoryBenchmarkReport r) =>
+        $"device-check-memory-benchmark-{r.CollectedAt.ToLocalTime().ToString("yyyy-MM-dd-HH-mm", CultureInfo.InvariantCulture)}.json";
+
+    /// <summary>Validates, then writes UTF-8 (no BOM). Throws <see cref="ReportValidationException"/> if invalid.</summary>
+    public static async Task<string> WriteAsync(Benchmarks.MemoryBenchmarkReport report, string path, CancellationToken ct = default)
+    {
+        var json = Serialize(report);
+        var errors = ReportValidator.ValidateMemoryBenchmark(json);
+        if (errors.Count > 0) throw new ReportValidationException(errors);
+        if (Directory.Exists(path)) path = Path.Combine(path, FileName(report));
+        await File.WriteAllTextAsync(path, json, new UTF8Encoding(false), ct).ConfigureAwait(false);
+        return Path.GetFullPath(path);
+    }
+
     /// <summary>device-check-report-YYYY-MM-DD-HH-mm.json (local time of the scan).</summary>
     public static string FileName(HardwareReport r) =>
         $"device-check-report-{r.Scan.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd-HH-mm", CultureInfo.InvariantCulture)}.json";

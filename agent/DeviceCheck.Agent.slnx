@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/DeviceCheck.Agent.Benchmarks/DeviceCheck.Agent.Benchmarks.csproj" />
     <Project Path="src/DeviceCheck.Agent.Cli/DeviceCheck.Agent.Cli.csproj" />
     <Project Path="src/DeviceCheck.Agent.Collectors/DeviceCheck.Agent.Collectors.csproj" />
     <Project Path="src/DeviceCheck.Agent.Core/DeviceCheck.Agent.Core.csproj" />

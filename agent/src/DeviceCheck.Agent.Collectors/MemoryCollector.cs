@@ -153,11 +153,27 @@ public sealed class MemoryCollector(IWmiClient wmi, ISmbiosSource smbios, IPlatf
 
         long? maxCap = arrays.All(a => a.MaxCapacityBytes is not null) && arrays.Count > 0 ? arrays.Sum(a => a.MaxCapacityBytes!.Value) : null;
         mem.MaxCapacityBytes = F.Exact(maxCap, "SMBIOS Type 16 Maximum Capacity", "firmware_reported");
+
+        // Operating profile (JEDEC vs XMP/EXPO) from configured voltage and speed. Without SPD access this is inference.
+        mem.Profile = MemoryProfiles.Infer(populated.Select(e => new ProfileInput(e.Type, e.Dev.ConfiguredSpeedMts, e.Dev.SpeedMts,
+            e.Dev.ConfiguredVoltageMv, MemoryProfiles.DecodePartNumber(e.Dev.PartNumber)?.SpeedMts)).ToList(),
+            src + " Configured Voltage / Configured Memory Speed");
+
+        var peak = MemoryProfiles.TheoreticalBandwidth(mem.SpeedMts.Value, mem.BusWidthBits.Value);
+        mem.TheoreticalBandwidthBytesPerSec = peak is not null
+            ? F.Detected<long?>(peak, "derived: speed_mts × bus_width_bits / 8", "theoretical_peak")
+            : F.Unavailable<long?>("derived: speed_mts × bus_width_bits / 8", mem.BusWidthBits.HasValue ? F.Reasons.NotReported : "channel_mode_undetermined");
+
+        // Current timings live in memory controller registers: no OS interface, a kernel driver is required.
+        mem.Timings = new MemoryTimings();
+        ctx.Limit("memory", "timings_require_driver");
     }
 
     private static MemoryModule Module(SmbiosMemoryDevice d, string? type, bool soldered, string src)
     {
         var (maker, fromCode) = Vendors.MemoryManufacturer(d.Manufacturer);
+        var rating = MemoryProfiles.DecodePartNumber(d.PartNumber);
+        var partReason = FirmwareText.Clean(d.PartNumber) is null ? F.Reasons.NotReported : "part_number_not_decoded";
         return new MemoryModule
         {
             Slot = F.Exact(FirmwareText.Clean(d.DeviceLocator), src + " Device Locator"),
@@ -182,6 +198,13 @@ public sealed class MemoryCollector(IWmiClient wmi, ISmbiosSource smbios, IPlatf
             VoltageMv = F.Exact(d.ConfiguredVoltageMv, src + " Configured Voltage"),
             MinVoltageMv = F.Exact(d.MinVoltageMv, src + " Minimum Voltage"),
             MaxVoltageMv = F.Exact(d.MaxVoltageMv, src + " Maximum Voltage"),
+            PartSpeedMts = rating is not null
+                ? F.Detected<int?>(rating.SpeedMts, src + " Part Number", "decoded_from_part_number")
+                : F.Unavailable<int?>(src + " Part Number", partReason),
+            PartTimings = rating?.Timings is not null
+                ? F.Detected<string?>(rating.Timings, src + " Part Number", "decoded_from_part_number")
+                : F.Unavailable<string?>(src + " Part Number", rating is not null ? "not_encoded_in_part_number" : partReason),
+            SpdProfiles = F.Unavailable<List<SpdProfile>?>("SPD EEPROM (SMBus)", F.Reasons.DriverRequired),
         };
     }
 

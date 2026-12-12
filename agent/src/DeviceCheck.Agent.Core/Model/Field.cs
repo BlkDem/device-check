@@ -59,6 +59,8 @@ public static class F
         public const string FirmwarePlaceholder = "firmware_placeholder";
         public const string NotApplicable = "not_applicable";
         public const string Unsupported = "api_unsupported";
+        /// <summary>Only readable through a kernel driver (memory controller registers, SPD over SMBus).</summary>
+        public const string DriverRequired = "driver_required";
     }
 
     public static bool IsEmpty(object? v) => v switch

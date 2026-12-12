@@ -16,6 +16,8 @@ public sealed class LocalApiTests : IAsyncLifetime
     private LocalApiServer _api = null!;
     private HttpClient _http = null!;
     private int StorageCalls;
+    private int BenchmarkCalls;
+    private string? LastBenchmark;
 
     public async Task InitializeAsync()
     {
@@ -25,6 +27,8 @@ public sealed class LocalApiTests : IAsyncLifetime
         {
             PreferredPort = 0, AllowedOrigins = [Site], AgentVersion = "0.1.0-test",
             StorageHealth = async _ => { StorageCalls++; await Task.Yield(); return """{"kind":"storage_health"}"""; },
+            MemoryBenchmark = async _ => { BenchmarkCalls++; await Task.Yield(); return LastBenchmark = """{"kind":"memory_benchmark"}"""; },
+            LatestMemoryBenchmark = () => LastBenchmark,
         });
         _http = new HttpClient { BaseAddress = new Uri(_api.BaseUrl) };
     }
@@ -123,6 +127,44 @@ public sealed class LocalApiTests : IAsyncLifetime
 
         var status = await Body(await _http.SendAsync(Req(HttpMethod.Get, "/api/status", auth: false)));
         Assert.Contains("storage_health", status["features"]!.AsArray().Select(x => (string?)x));
+    }
+
+    [Fact]
+    public async Task Memory_benchmark_endpoint()
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _http.SendAsync(Req(HttpMethod.Post, "/api/memory/benchmark", auth: false))).StatusCode);
+        // No result yet: GET never starts a benchmark.
+        var none = await _http.SendAsync(Req(HttpMethod.Get, "/api/memory/benchmark"));
+        Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
+        Assert.Equal("no_result", (string?)(await Body(none))["error"]);
+        Assert.Equal(0, BenchmarkCalls);
+
+        var run = await _http.SendAsync(Req(HttpMethod.Post, "/api/memory/benchmark", origin: Site));
+        Assert.Equal(HttpStatusCode.OK, run.StatusCode);
+        Assert.Equal("memory_benchmark", (string?)(await Body(run))["kind"]);
+        Assert.Equal(1, BenchmarkCalls);
+
+        var last = await _http.SendAsync(Req(HttpMethod.Get, "/api/memory/benchmark"));
+        Assert.Equal(HttpStatusCode.OK, last.StatusCode);
+        Assert.Equal(1, BenchmarkCalls);
+
+        var put = await _http.SendAsync(Req(HttpMethod.Put, "/api/memory/benchmark"));
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, put.StatusCode);
+
+        var status = await Body(await _http.SendAsync(Req(HttpMethod.Get, "/api/status", auth: false)));
+        Assert.Contains("memory_benchmark", status["features"]!.AsArray().Select(x => (string?)x));
+    }
+
+    [Fact]
+    public async Task Memory_benchmark_endpoint_is_absent_without_provider()
+    {
+        await using var bare = await LocalApiServer.StartAsync(_scans, new LocalApiOptions { PreferredPort = 0 });
+        using var http = new HttpClient { BaseAddress = new Uri(bare.BaseUrl) };
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/memory/benchmark");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bare.Token);
+        Assert.Equal(HttpStatusCode.NotFound, (await http.SendAsync(req)).StatusCode);
+        var status = JsonNode.Parse(await http.GetStringAsync("/api/status"))!;
+        Assert.DoesNotContain("memory_benchmark", status["features"]!.AsArray().Select(x => (string?)x));
     }
 
     [Fact]

@@ -30,6 +30,14 @@ public sealed class LocalApiOptions
     /// <summary>Storage health provider (StorageHealthReport JSON). Null = endpoint disabled.</summary>
     public Func<CancellationToken, Task<string>>? StorageHealth { get; init; }
 
+    /// <summary>
+    /// Memory benchmark: runs one (or joins the running one) and returns MemoryBenchmarkReport JSON. Null = endpoint disabled.
+    /// </summary>
+    public Func<CancellationToken, Task<string>>? MemoryBenchmark { get; init; }
+
+    /// <summary>Last memory benchmark result of this run (JSON), or null.</summary>
+    public Func<string?>? LatestMemoryBenchmark { get; init; }
+
     /// <summary>Dashboard served by the agent itself at "/" (same origin as the API: no browser local-network prompt).</summary>
     public IStaticSite? Site { get; init; }
 }
@@ -176,7 +184,7 @@ public sealed class LocalApiServer : IAsyncDisposable
             case "/api/version" when get:
                 await Json(res, new { _options.AgentVersion, SchemaVersion = SchemaInfo.Version, ApiVersion });
                 return;
-            case "/api/status" or "/api/version" or "/api/scan" or "/api/report" or "/api/storage":
+            case "/api/status" or "/api/version" or "/api/scan" or "/api/report" or "/api/storage" or "/api/memory/benchmark":
             case var p when p.StartsWith("/api/report/", StringComparison.Ordinal):
                 break;
             default:
@@ -212,6 +220,24 @@ public sealed class LocalApiServer : IAsyncDisposable
             res.ContentType = "application/json; charset=utf-8";
             await res.WriteAsync(json, Encoding.UTF8);
         }
+        else if (path == "/api/memory/benchmark" && (get || post))
+        {
+            if (_options.MemoryBenchmark is null) { await Error(res, 404, "not_available"); return; }
+            string? json;
+            if (get) json = _options.LatestMemoryBenchmark?.Invoke();
+            else
+            {
+                try { json = await _options.MemoryBenchmark(_lifetime.Token); }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    await Error(res, 500, "benchmark_failed");
+                    return;
+                }
+            }
+            if (json is null) { await Error(res, 404, "no_result"); return; }
+            res.ContentType = "application/json; charset=utf-8";
+            await res.WriteAsync(json, Encoding.UTF8);
+        }
         else if (path.StartsWith("/api/report/", StringComparison.Ordinal) && get)
         {
             var id = path["/api/report/".Length..];
@@ -220,7 +246,7 @@ public sealed class LocalApiServer : IAsyncDisposable
         }
         else
         {
-            res.Headers.Allow = path == "/api/scan" ? "POST" : "GET";
+            res.Headers.Allow = path switch { "/api/scan" => "POST", "/api/memory/benchmark" => "GET, POST", _ => "GET" };
             await Error(res, 405, "method_not_allowed");
         }
     }
@@ -259,8 +285,16 @@ public sealed class LocalApiServer : IAsyncDisposable
             _options.AgentVersion,
             SchemaVersion = SchemaInfo.Version,
             LastScan = last is null ? null : new { last.Scan.Id, last.Scan.CreatedAt },
-            Features = _options.StorageHealth is null ? new[] { "hardware" } : new[] { "hardware", "storage_health" },
+            Features = Features(),
         };
+    }
+
+    private string[] Features()
+    {
+        var f = new List<string> { "hardware" };
+        if (_options.StorageHealth is not null) f.Add("storage_health");
+        if (_options.MemoryBenchmark is not null) f.Add("memory_benchmark");
+        return [.. f];
     }
 
     private bool Authorized(HttpRequest req)

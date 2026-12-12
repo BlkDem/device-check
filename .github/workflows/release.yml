@@ -80,7 +80,7 @@ jobs:
           |---|---|
           | \`device-check-agent-${VERSION}-setup.exe\` | **Installer (recommended).** Per-user, no administrator rights; Start menu shortcut, optional autostart |
           | \`device-check-agent-${VERSION}-win-x64-portable.zip\` | One EXE, nothing installed |
-          | \`device-check-agent-cli-${VERSION}-win-x64.zip\` | Console version: hardware report and \`storage\` health, JSON |
+          | \`device-check-agent-cli-${VERSION}-win-x64.zip\` | Console version: hardware report, \`storage\` health, \`memory-bench\`, JSON |
           | \`device-check-agent-${VERSION}-win-x64-framework.zip\` | Small; needs .NET 10 Desktop + ASP.NET Core runtimes |
 
           Checksums: \`SHA256SUMS.txt\`. The binaries are not code-signed yet: Windows SmartScreen may ask to confirm ("More info" → "Run anyway").

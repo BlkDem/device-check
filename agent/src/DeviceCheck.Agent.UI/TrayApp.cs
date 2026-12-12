@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using DeviceCheck.Agent.Benchmarks;
 using DeviceCheck.Agent.Collectors;
 using DeviceCheck.Agent.Core.Collection;
 using DeviceCheck.Agent.Core.Model;
@@ -21,6 +22,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly SynchronizationContext _ui;
     private readonly ScanService _scans;
     private readonly StorageHealthCache _storage;
+    private readonly MemoryBenchmarkService _memoryBenchmark;
     private readonly IStaticSite? _site = LoadSite();
     private readonly NotifyIcon _icon;
     private readonly ContextMenuStrip _menu = new();
@@ -41,6 +43,8 @@ internal sealed class TrayApp : ApplicationContext
             new ScanOptions { AgentVersion = version, CollectorTimeout = TimeSpan.FromSeconds(20), MaxParallelism = 3 });
         _storage = new StorageHealthCache(new StorageHealthMonitor(wmi, new StorageDeviceSource(), new PlatformSource(),
             new StorageMonitorOptions { AgentVersion = version }));
+        _memoryBenchmark = new MemoryBenchmarkService(() => _scans.Latest?.Memory,
+            () => new MemoryBenchmark(new MemoryBenchmarkOptions { AgentVersion = version }));
         _scans.Progress += p => Ui(() => OnProgress(p));
         _scans.Completed += r => Ui(() => OnCompleted(r));
 
@@ -80,6 +84,8 @@ internal sealed class TrayApp : ApplicationContext
                 AllowedOrigins = _settings.AllowedOrigins,
                 AgentVersion = _version,
                 StorageHealth = _storage.GetJsonAsync,
+                MemoryBenchmark = _memoryBenchmark.RunJsonAsync,
+                LatestMemoryBenchmark = () => _memoryBenchmark.Latest,
                 Site = _site,
             });
         }

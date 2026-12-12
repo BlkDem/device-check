@@ -96,6 +96,36 @@ export interface MemoryModule {
   rank: Field<number>
   part_number: Field<string>
   voltage_mv: Field<number>
+  /** Agent only: rated speed / timings encoded in the part number (the kit's rating, not the current setting) */
+  part_speed_mts?: Field<number>
+  part_timings?: Field<string>
+  /** Agent only: profiles stored in SPD (JEDEC / XMP / EXPO); needs a driver */
+  spd_profiles?: Field<SpdProfile[]>
+}
+
+export interface SpdProfile {
+  kind: 'jedec' | 'xmp' | 'expo'
+  name: string | null
+  speed_mts: number | null
+  timings: string | null
+  voltage_mv: number | null
+}
+
+/** Current timings in memory clock cycles. Agent only; read from the memory controller (needs a driver). */
+export interface MemoryTimings {
+  cas_latency: Field<number>
+  trcd: Field<number>
+  trp: Field<number>
+  tras: Field<number>
+  trc: Field<number>
+  trfc: Field<number>
+  trrd_s: Field<number>
+  trrd_l: Field<number>
+  tfaw: Field<number>
+  twr: Field<number>
+  tcwl: Field<number>
+  command_rate: Field<string>
+  controller_ratio: Field<string>
 }
 
 export interface MemoryInfo {
@@ -109,6 +139,11 @@ export interface MemoryInfo {
   channels: Field<string>
   ecc: Field<boolean>
   modules: MemoryModule[]
+  /** Agent only: 'jedec' | 'xmp_expo', inferred from configured voltage and speed */
+  profile?: Field<string>
+  /** Agent only: speed_mts × bus_width_bits / 8, decimal bytes per second */
+  theoretical_bandwidth_bytes_per_sec?: Field<number>
+  timings?: MemoryTimings
   /** Agent only: every SMBIOS memory device record, populated or not (firmware view of the slots) */
   smbios_slots?: SmbiosMemorySlot[]
 }

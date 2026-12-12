@@ -1,8 +1,9 @@
-import type { Field, Resolution } from './types'
+import type { Field, Resolution, SpdProfile } from './types'
 
 export type Fmt =
   | 'text' | 'enum' | 'int' | 'bool' | 'list' | 'bytes' | 'kb' | 'mhz' | 'mts' | 'hz'
   | 'res' | 'ratio' | 'percent' | 'mbps' | 'ms' | 'w' | 'nm' | 'mv' | 'inch' | 'date' | 'duration'
+  | 'bps' | 'profiles'
 
 export type Translate = (key: string, params?: Record<string, string | number>) => string
 export type Has = (key: string) => boolean
@@ -60,6 +61,13 @@ export function formatValue(f: Field, fmt: Fmt, t: Translate, has: Has, locale: 
       return `${num(v)} ${t('unit.nm')}`
     case 'mv':
       return `${(v / 1000).toFixed(2)} ${t('unit.v')}`
+    case 'bps':
+      return `${(v / 1e9).toLocaleString(locale, { maximumFractionDigits: 1 })} ${t('unit.gbps')}`
+    case 'profiles':
+      return (v as SpdProfile[])
+        .map((p) => [p.name ?? p.kind.toUpperCase(), p.speed_mts ? `${num(p.speed_mts)} ${t('unit.mts')}` : '', p.timings ?? '',
+          p.voltage_mv ? `${(p.voltage_mv / 1000).toFixed(2)} ${t('unit.v')}` : ''].filter(Boolean).join(' '))
+        .join('; ')
     case 'inch':
       return `${num(v)}″`
     case 'date': {

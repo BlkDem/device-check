@@ -22,11 +22,19 @@ export const BOARD_FIELDS: FieldDef[] = [
 export const MEMORY_FIELDS: FieldDef[] = [
   d('total_bytes', 'bytes'), d('memory_type'), d('speed_mts', 'mts'), d('max_speed_mts', 'mts'), d('slots_total', 'int'),
   d('slots_used', 'int'), d('slots_free', 'int'), d('channels', 'enum'), d('ecc', 'bool'),
+  d('profile', 'enum'), d('theoretical_bandwidth_bytes_per_sec', 'bps'),
+]
+
+/** Current timings (agent, memory controller registers). Values are memory clock cycles. */
+export const TIMING_FIELDS: FieldDef[] = [
+  d('cas_latency', 'int'), d('trcd', 'int'), d('trp', 'int'), d('tras', 'int'), d('trc', 'int'), d('trfc', 'int'),
+  d('trrd_s', 'int'), d('trrd_l', 'int'), d('tfaw', 'int'), d('twr', 'int'), d('tcwl', 'int'), d('command_rate'), d('controller_ratio'),
 ]
 
 export const MODULE_FIELDS: FieldDef[] = [
   d('slot'), d('manufacturer'), d('model'), d('size_bytes', 'bytes'), d('memory_type'), d('speed_mts', 'mts'),
-  d('rated_speed_mts', 'mts'), d('rank', 'int'), d('part_number'), d('voltage_mv', 'mv'), d('serial'),
+  d('rated_speed_mts', 'mts'), d('rank', 'int'), d('part_number'), d('part_speed_mts', 'mts'), d('part_timings'),
+  d('voltage_mv', 'mv'), d('spd_profiles', 'profiles'), d('serial'),
 ]
 
 export const GPU_FIELDS: FieldDef[] = [

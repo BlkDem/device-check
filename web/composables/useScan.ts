@@ -1,4 +1,5 @@
-import { AGENT_STEPS, agentReport, agentStatus, agentStorage, AgentError, forgetAgentLink, takeAgentLink, type AgentLink } from '~/lib/agent'
+import { AGENT_STEPS, agentLastMemoryBenchmark, agentReport, agentRunMemoryBenchmark, agentStatus, agentStorage, AgentError, forgetAgentLink, takeAgentLink, type AgentLink } from '~/lib/agent'
+import type { MemoryBenchmarkReport } from '~/lib/benchmark'
 import { runBrowserScan, SCAN_STEPS, type StepStatus } from '~/lib/collectors'
 import type { StorageHealthReport } from '~/lib/storage'
 import type { HardwareReport } from '~/lib/types'
@@ -27,6 +28,34 @@ export function useScan() {
   const steps = useState<Record<string, StepStatus>>('scanSteps', () => pending(SCAN_STEPS))
   const storage = useState<StorageHealthReport | null>('storageHealth', () => null)
   const storageStatus = useState<'idle' | 'loading' | 'done' | 'error'>('storageStatus', () => 'idle')
+  const memBench = useState<MemoryBenchmarkReport | null>('memBench', () => null)
+  const memBenchStatus = useState<'idle' | 'running' | 'done' | 'error'>('memBenchStatus', () => 'idle')
+
+  /** Runs the agent's memory benchmark. Never started automatically: it loads every core for ~10 s. */
+  async function runMemoryBenchmark() {
+    const conn = agent.value
+    if (!conn || memBenchStatus.value === 'running') return
+    memBenchStatus.value = 'running'
+    try {
+      memBench.value = await agentRunMemoryBenchmark(conn.link)
+      memBenchStatus.value = 'done'
+    } catch (e) {
+      console.warn('[device-check] memory benchmark failed', e)
+      memBenchStatus.value = 'error'
+    }
+  }
+
+  /** Shows a result the agent already has (e.g. after a page reload); does not start a run. */
+  async function loadLastMemoryBenchmark(conn: AgentConnection) {
+    if (!conn.features.includes('memory_benchmark') || memBench.value) return
+    try {
+      const r = await agentLastMemoryBenchmark(conn.link)
+      if (r) {
+        memBench.value = r
+        memBenchStatus.value = 'done'
+      }
+    } catch {}
+  }
 
   /** Storage health is fetched separately: it is optional and must never delay the main report. */
   async function loadStorage(conn: AgentConnection) {
@@ -53,6 +82,7 @@ export function useScan() {
       origin.value = 'scan'
       status.value = 'done'
       void loadStorage(conn)
+      void loadLastMemoryBenchmark(conn)
     } catch (e) {
       console.error('[device-check] agent scan failed', e)
       if (e instanceof AgentError && (e.code === 'unreachable' || e.status === 401 || e.status === 403)) {
@@ -103,9 +133,11 @@ export function useScan() {
     report.value = r
     origin.value = 'saved'
     storage.value = null // a saved hardware report has no live storage data
+    memBench.value = null
+    memBenchStatus.value = 'idle'
   }
 
-  return { report, origin, status, steps, stepIds, agent, agentLost, storage, storageStatus, scan, show, connectAgent }
+  return { report, origin, status, steps, stepIds, agent, agentLost, storage, storageStatus, memBench, memBenchStatus, runMemoryBenchmark, scan, show, connectAgent }
 }
 
 export function downloadJson(r: HardwareReport) {

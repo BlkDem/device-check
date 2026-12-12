@@ -69,6 +69,14 @@ const confidences = ['exact', 'approximate', 'detected', 'unavailable'] as const
 
         <SectionCard id="memory" icon="memory" :title="t('section.memory')">
           <FieldList :defs="S.MEMORY_FIELDS" :data="memoryView" />
+          <template v-if="report.memory.timings">
+            <h3>{{ t('mem.timings') }}</h3>
+            <MemoryTimingsView :memory="report.memory" />
+          </template>
+          <template v-if="agent && origin === 'scan'">
+            <h3>{{ t('mb.title') }}</h3>
+            <MemoryBench />
+          </template>
           <h3>{{ t('slots.title') }}</h3>
           <MemorySlots :memory="report.memory" />
           <h3>{{ t('section.modules') }}</h3>
