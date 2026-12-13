@@ -1,6 +1,6 @@
 import type { MemoryBenchmarkReport } from './benchmark'
 import type { StorageHealthReport } from './storage'
-import type { HardwareReport } from './types'
+import type { HardwareReport, MemoryTimingsResult } from './types'
 
 /**
  * Windows Agent link. The tray menu opens the site as `/#agent=<port>&token=<token>`:
@@ -129,3 +129,9 @@ export async function agentLastMemoryBenchmark(link: AgentLink): Promise<MemoryB
  * then exits; the installer replaces it and starts the new version, which opens the dashboard again.
  */
 export const agentInstallUpdate = (link: AgentLink) => call<{ status: 'installing' }>(link, '/api/update/install', 'POST', 180_000)
+
+/**
+ * Reads current memory timings (agent ≥ 0.6). The agent may show a UAC prompt on the desktop and wait for it,
+ * so the timeout is long.
+ */
+export const agentReadMemoryTimings = (link: AgentLink) => call<MemoryTimingsResult>(link, '/api/memory/timings', 'POST', 180_000)

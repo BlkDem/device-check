@@ -35,6 +35,12 @@ public sealed class LocalApiOptions
     /// </summary>
     public Func<CancellationToken, Task<string>>? MemoryBenchmark { get; init; }
 
+    /// <summary>
+    /// Reads current memory timings (may show a UAC prompt on the desktop) and returns MemoryTimingsResult JSON.
+    /// Null = endpoint disabled.
+    /// </summary>
+    public Func<CancellationToken, Task<string>>? MemoryTimings { get; init; }
+
     /// <summary>Last memory benchmark result of this run (JSON), or null.</summary>
     public Func<string?>? LatestMemoryBenchmark { get; init; }
 
@@ -193,7 +199,7 @@ public sealed class LocalApiServer : IAsyncDisposable
             case "/api/version" when get:
                 await Json(res, new { _options.AgentVersion, SchemaVersion = SchemaInfo.Version, ApiVersion });
                 return;
-            case "/api/status" or "/api/version" or "/api/scan" or "/api/report" or "/api/storage" or "/api/memory/benchmark" or "/api/update/install":
+            case "/api/status" or "/api/version" or "/api/scan" or "/api/report" or "/api/storage" or "/api/memory/benchmark" or "/api/update/install" or "/api/memory/timings":
             case var p when p.StartsWith("/api/report/", StringComparison.Ordinal):
                 break;
             default:
@@ -247,6 +253,19 @@ public sealed class LocalApiServer : IAsyncDisposable
             res.ContentType = "application/json; charset=utf-8";
             await res.WriteAsync(json, Encoding.UTF8);
         }
+        else if (path == "/api/memory/timings" && post)
+        {
+            if (_options.MemoryTimings is null) { await Error(res, 404, "not_available"); return; }
+            string json;
+            try { json = await _options.MemoryTimings(_lifetime.Token); }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                await Error(res, 500, "timings_failed");
+                return;
+            }
+            res.ContentType = "application/json; charset=utf-8";
+            await res.WriteAsync(json, Encoding.UTF8);
+        }
         else if (path == "/api/update/install" && post)
         {
             if (_options.InstallUpdate is null) { await Error(res, 404, "not_available"); return; }
@@ -264,7 +283,7 @@ public sealed class LocalApiServer : IAsyncDisposable
         }
         else
         {
-            res.Headers.Allow = path switch { "/api/scan" or "/api/update/install" => "POST", "/api/memory/benchmark" => "GET, POST", _ => "GET" };
+            res.Headers.Allow = path switch { "/api/scan" or "/api/update/install" or "/api/memory/timings" => "POST", "/api/memory/benchmark" => "GET, POST", _ => "GET" };
             await Error(res, 405, "method_not_allowed");
         }
     }
@@ -314,6 +333,7 @@ public sealed class LocalApiServer : IAsyncDisposable
         if (_options.StorageHealth is not null) f.Add("storage_health");
         if (_options.MemoryBenchmark is not null) f.Add("memory_benchmark");
         if (_options.Update is not null) f.Add("update");
+        if (_options.MemoryTimings is not null) f.Add("memory_timings");
         return [.. f];
     }
 

@@ -20,4 +20,9 @@
     <InternalsVisibleTo Include="DeviceCheck.Agent.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Signed PawnIO module (LGPL 2.1, unmodified): SMN access for reading the AMD memory controller. -->
+    <EmbeddedResource Include="..\..\third_party\pawnio-modules\AMDFamily17.bin" LogicalName="pawnio.AMDFamily17.bin" />
+  </ItemGroup>
+
 </Project>

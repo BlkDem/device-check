@@ -55,6 +55,7 @@
 | GET | `/api/report/{id}` | да | отчёт текущего запуска по id |
 | GET | `/api/storage` | да | StorageHealthReport (кэш 60 с) |
 | POST | `/api/memory/benchmark` | да | запускает тест памяти (≈ 5–10 с) или присоединяется к идущему → MemoryBenchmarkReport |
+| POST | `/api/memory/timings` | да | текущие тайминги из контроллера памяти: агент запускает себя с правами администратора (запрос UAC на рабочем столе) → MemoryTimingsResult (`status`: `ok`, `pawnio_not_installed`, `unsupported_platform`, `elevation_cancelled`, `inconsistent`, `failed`) |
 | POST | `/api/update/install` | да | скачивает и проверяет обновление, отвечает `{ "status": "installing" }` и перезапускает агента через установщик; ошибки: `409 no_update`, `422 not_installable` / `not_verified`, `502 download_failed` / `hash_mismatch` / `size_mismatch` |
 | GET | `/api/memory/benchmark` | да | последний результат теста этого запуска; `404 no_result`, если теста ещё не было |
 | GET | `/`, `/agent`, `/_nuxt/…` | нет | встроенный дашборд: только чтение из ZIP в памяти, без доступа к файлам; CSP `default-src 'self'`, `frame-ancestors 'none'` |
@@ -99,6 +100,14 @@ DeviceCheck.Agent.Cli.exe                     # сводка в консоли
 DeviceCheck.Agent.Cli.exe --out .             # + сохранить device-check-report-YYYY-MM-DD-HH-mm.json
 DeviceCheck.Agent.Cli.exe --json --quiet      # JSON в stdout
 DeviceCheck.Agent.Cli.exe --timeout 30        # таймаут на категорию, с (по умолчанию 20)
+```
+
+Текущие тайминги (нужны «Запуск от имени администратора» и драйвер PawnIO):
+
+```powershell
+DeviceCheck.Agent.Cli.exe memory-timings             # CL-tRCD-tRP-tRAS, command rate, вторичные тайминги
+DeviceCheck.Agent.Cli.exe memory-timings --json      # MemoryTimingsResult
+DeviceCheck.Agent.Cli.exe memory-timings --dump      # сырые регистры UMC0 по всем P-state, для разбора новых платформ
 ```
 
 Тест памяти:
@@ -225,7 +234,18 @@ DeviceCheck.Agent.Cli.exe storage --quick            # только место �
 
 **Паспортные тайминги** (`modules[].part_speed_mts`, `part_timings`, `detected`) берутся из Part Number, если схема кодирования у производителя известна: Corsair, G.Skill, Kingston FURY / HyperX / ValueRAM, Crucial / Crucial Pro / Ballistix, ADATA XPG DDR5, TeamGroup, коды скорости Samsung, SK hynix DDR4 и Micron DDR4. Это рейтинг комплекта, а не текущие настройки. Незнакомый формат даёт `part_number_not_decoded`: похожие строки не угадываются.
 
-**Текущие тайминги** (`memory.timings`: CL, tRCD, tRP, tRAS, tRC, tRFC, tRRD_S/L, tFAW, tWR, tCWL, command rate, соотношение частот контроллера и памяти) и **профили SPD** (`modules[].spd_profiles`) ни один системный интерфейс Windows не отдаёт. Они хранятся в регистрах контроллера памяти (AMD UMC, Intel MCHBAR) и в EEPROM SPD на шине SMBus, и читать их можно только через драйвер ядра. Агент драйверов не ставит, поэтому эти поля сейчас `unavailable` с причиной `driver_required`. Модель данных и интерфейс под них уже готовы: чтение через драйвер — отдельный этап, только для portable-версии и установщика (MSIX драйверы ставить не может) и только по явному запуску от администратора.
+**Текущие тайминги** (`memory.timings`: CL, tRCD чтения и записи, tRP, tRAS, command rate, tRC, tRFC, tRRD_S/L, tFAW, tWR, tCWL, tRTP, tREFI, gear-down) ни один системный интерфейс Windows не отдаёт: они хранятся в регистрах контроллера памяти. По умолчанию эти поля `unavailable` с причиной `driver_required`. По кнопке «Прочитать текущие тайминги» на дашборде (или `memory-timings` в консоли) агент читает их через драйвер [PawnIO](https://pawnio.eu/):
+
+- агент драйвер **не ставит** и сам **не работает с правами администратора**. Если PawnIO нет, ответ `pawnio_not_installed` с подсказкой `winget install namazso.PawnIO`; запрос UAC в этом случае не появляется;
+- платформа и наличие драйвера проверяются без прав. Если чтение возможно, трей запускает самого себя (`DeviceCheck.Agent.exe --read-memory-timings <файл>`) через UAC. Повышенный процесс только читает регистры, пишет результат лишь в `%TEMP%\DeviceCheckAgent\timings-*.json` (другой путь он отклоняет) и завершается. Результат действует до конца работы агента и подставляется во все отчёты;
+- регистры читаются подписанным модулем PawnIO `AMDFamily17` (`ioctl_read_smn`, встроен в агента, LGPL 2.1, см. `third_party/pawnio-modules`) под общим мьютексом `Access_PCI`, как у HWiNFO и LibreHardwareMonitor. Запись не используется;
+- поддерживается **AMD Zen 4 с DDR5** (семейство 19h: Raphael, Phoenix). Раскладка UMC взята из открытых материалов сообщества (ZenStates-Core / ZenTimings): канал i — база SMN i × 0x100000, занятость — 0x50DF0 бит 19 и 0x50000/0x50008 бит 0, тайминги — 0x50200–0x50230 и tRFC в 0x50260. Регистры таймингов есть для каждого P-state памяти (шаг 0x100). Регистр активного P-state (0x50D6C) на Phoenix читается как 0xFFFFFFFF, поэтому берётся набор, чья частота (0x50200, биты 15:0) совпадает с частотой из SMBIOS;
+- защита от неверных цифр: значения проверяются на правдоподобие, частота контроллера должна совпасть с SMBIOS, а расхождение каналов помечается `channels_differ`. Если проверка не пройдена, возвращается `inconsistent`, и не показывается ничего;
+- остальные платформы (Intel, Zen 2/3 с DDR4, Zen 5, LPDDR5) — `unsupported_platform`, см. [TODO.md](../TODO.md).
+
+Проверено на Ryzen 7 7840HS с DDR5-5600: 46-45-45-90 1T, как в AIDA64. Плюс вторичные: tRC 135, tRFC 447 (160 нс), tRRD_S/L 8/14, tFAW 32, tWR 84, tCWL 44.
+
+**Профили SPD** (`modules[].spd_profiles`) — следующий этап: чтение SPD по SMBus. Пока `driver_required`.
 
 **Теоретическая пропускная способность** (`memory.theoretical_bandwidth_bytes_per_sec`, `detected`) = MT/s × ширина шины / 8. Считается, только если режим каналов определён.
 
@@ -273,7 +293,8 @@ CPU: `MaxClockSpeed` из WMI — это номинальная (базовая)
 | `cpu.max_clock_mhz`, `cpu.tdp_w` | в Windows нет надёжного источника без драйвера |
 | `motherboard.chipset` | определяется только у Intel по имени LPC/eSPI-контроллера; у AMD — `unavailable` |
 | `memory.max_speed_mts`, `memory.modules[].model` | прошивка такие данные не отдаёт |
-| `memory.timings.*`, `memory.modules[].spd_profiles` | регистры контроллера памяти и SPD доступны только через драйвер ядра (`driver_required`) |
+| `memory.timings.*` | без драйвера — `driver_required`; через PawnIO и права администратора читаются на AMD Zen 4 + DDR5 |
+| `memory.modules[].spd_profiles` | SPD читается только через драйвер по SMBus: следующий этап (`driver_required`) |
 | `gpu[].architecture` | нет системного источника (в браузерном режиме берётся из WebGPU) |
 | `storage[].form_factor`, сырые SMART-атрибуты | Storage API не отдаёт форм-фактор; SMART требует прав администратора, а агент показывает только `HealthStatus` |
 | слоты памяти | SMBIOS может описывать несуществующие слоты, поэтому значение помечено как `detected` |
@@ -281,7 +302,7 @@ CPU: `MaxClockSpeed` из WMI — это номинальная (базовая)
 
 ## Тесты
 
-`dotnet test tests/DeviceCheck.Agent.Tests` — 323 теста:
+`dotnet test tests/DeviceCheck.Agent.Tests` — 338 тестов:
 - нормализация CPU: вендор, бренд, поколение, микроархитектура;
 - RAM: DDR3/DDR4/DDR5/LPDDR, MT/s ↔ МГц, слоты, распаянная память, ECC, каналы, смешанные модули, фолбэк SMBIOS → WMI;
 - несколько GPU, несколько дисков и мониторов, ошибки и таймауты WMI, зависшие сборщики, отмена;
@@ -290,6 +311,7 @@ CPU: `MaxClockSpeed` из WMI — это номинальная (базовая)
 - переводы: у каждого кода причины, пометки и ограничения из отчёта агента есть перевод в `web/i18n/en.ts` и `ru.ts`;
 - память: расшифровка Part Number разных производителей (и отказ угадывать незнакомые форматы), профиль JEDEC / XMP-EXPO, теоретический максимум, тайминги без драйвера помечены `driver_required`;
 - тест памяти: все замеры заполнены, JSON проходит валидацию, отмена, запуск без отчёта об оборудовании;
+- тайминги: разбор регистров UMC на настоящем дампе Ryzen 7 7840HS (совпадает с AIDA64), выбор P-state, несовпадение с SMBIOS, мусорные регистры, отключённые каналы, расхождение каналов, вспомогательный процесс пишет только в свою папку;
 - обновления: сравнение версий, подпись манифеста (подделка, чужой ключ, смена ключа), встроенный ключ совпадает с `build/manifest-public-key.txt`, загрузка с проверкой размера и SHA-256, небезопасные имена установщика, portable и Store, офлайн, настройки `check_updates` / `update_url` / `--update`;
 - локальный API: эндпоинты теста памяти и обновления, токен, чужой Origin, DNS rebinding, preflight/PNA, лимит тела запроса, неизвестные пути, занятый порт, освобождение порта при выходе, недоступность из локальной сети, общий скан для одновременных запросов;
 - настройки трея: файл, аргументы, битый файл, токен передаётся только во фрагменте ссылки;

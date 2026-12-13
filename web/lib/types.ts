@@ -115,6 +115,7 @@ export interface SpdProfile {
 export interface MemoryTimings {
   cas_latency: Field<number>
   trcd: Field<number>
+  trcd_wr?: Field<number>
   trp: Field<number>
   tras: Field<number>
   trc: Field<number>
@@ -124,7 +125,10 @@ export interface MemoryTimings {
   tfaw: Field<number>
   twr: Field<number>
   tcwl: Field<number>
+  trtp?: Field<number>
+  trefi?: Field<number>
   command_rate: Field<string>
+  gear_down?: Field<boolean>
   controller_ratio: Field<string>
 }
 
@@ -250,4 +254,16 @@ export interface ScanDiagnostics {
   duration_ms: number
   elevated: boolean
   collectors: { id: string; status: 'ok' | 'partial' | 'failed' | 'timeout' | 'cancelled'; duration_ms: number; sources: string[]; warnings: string[]; errors: string[] }[]
+}
+
+/** Result of reading the memory controller (agent ≥ 0.6, POST /api/memory/timings). */
+export interface MemoryTimingsResult {
+  kind: 'memory_timings'
+  /** ok | pawnio_not_installed | requires_admin | elevation_cancelled | unsupported_platform | inconsistent | failed */
+  status: string
+  detail?: string | null
+  controller?: string | null
+  channels: number[]
+  data_rate_mts?: number | null
+  timings: MemoryTimings
 }

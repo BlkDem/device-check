@@ -1,4 +1,4 @@
-import { AGENT_STEPS, agentInstallUpdate, agentLastMemoryBenchmark, agentReport, agentRunMemoryBenchmark, agentStatus, agentStorage, AgentError, forgetAgentLink, takeAgentLink, type AgentLink, type AgentUpdate } from '~/lib/agent'
+import { AGENT_STEPS, agentInstallUpdate, agentLastMemoryBenchmark, agentReadMemoryTimings, agentReport, agentRunMemoryBenchmark, agentStatus, agentStorage, AgentError, forgetAgentLink, takeAgentLink, type AgentLink, type AgentUpdate } from '~/lib/agent'
 import type { MemoryBenchmarkReport } from '~/lib/benchmark'
 import { runBrowserScan, SCAN_STEPS, type StepStatus } from '~/lib/collectors'
 import type { StorageHealthReport } from '~/lib/storage'
@@ -31,6 +31,23 @@ export function useScan() {
   const storageStatus = useState<'idle' | 'loading' | 'done' | 'error'>('storageStatus', () => 'idle')
   const memBench = useState<MemoryBenchmarkReport | null>('memBench', () => null)
   const memBenchStatus = useState<'idle' | 'running' | 'done' | 'error'>('memBenchStatus', () => 'idle')
+  const timingsStatus = useState<string>('timingsStatus', () => 'idle')
+
+  /** Asks the agent to read the memory controller (UAC prompt on the desktop). Merges the result into the report. */
+  async function readMemoryTimings() {
+    const conn = agent.value
+    if (!conn || timingsStatus.value === 'reading') return
+    timingsStatus.value = 'reading'
+    try {
+      const r = await agentReadMemoryTimings(conn.link)
+      if (r.status === 'ok' && report.value) report.value = { ...report.value, memory: { ...report.value.memory, timings: r.timings } }
+      timingsStatus.value = r.status
+    } catch (e) {
+      console.warn('[device-check] memory timings', e)
+      timingsStatus.value = 'failed'
+    }
+  }
+
   const updateStatus = useState<'idle' | 'installing' | 'error'>('updateStatus', () => 'idle')
   const updateError = useState<string | null>('updateError', () => null)
 
@@ -171,7 +188,7 @@ export function useScan() {
   }
 
   return { report, origin, status, steps, stepIds, agent, agentLost, storage, storageStatus, memBench, memBenchStatus, runMemoryBenchmark,
-    updateStatus, updateError, installUpdate, refreshAgentStatus, scan, show, connectAgent }
+    updateStatus, updateError, installUpdate, refreshAgentStatus, timingsStatus, readMemoryTimings, scan, show, connectAgent }
 }
 
 export function downloadJson(r: HardwareReport) {

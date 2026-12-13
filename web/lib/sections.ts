@@ -27,8 +27,9 @@ export const MEMORY_FIELDS: FieldDef[] = [
 
 /** Current timings (agent, memory controller registers). Values are memory clock cycles. */
 export const TIMING_FIELDS: FieldDef[] = [
-  d('cas_latency', 'int'), d('trcd', 'int'), d('trp', 'int'), d('tras', 'int'), d('trc', 'int'), d('trfc', 'int'),
-  d('trrd_s', 'int'), d('trrd_l', 'int'), d('tfaw', 'int'), d('twr', 'int'), d('tcwl', 'int'), d('command_rate'), d('controller_ratio'),
+  d('cas_latency', 'int'), d('trcd', 'int'), d('trcd_wr', 'int'), d('trp', 'int'), d('tras', 'int'), d('command_rate'),
+  d('trc', 'int'), d('trfc', 'int'), d('trrd_s', 'int'), d('trrd_l', 'int'), d('tfaw', 'int'), d('twr', 'int'), d('tcwl', 'int'),
+  d('trtp', 'int'), d('trefi', 'int'), d('gear_down', 'bool'), d('controller_ratio'),
 ]
 
 export const MODULE_FIELDS: FieldDef[] = [

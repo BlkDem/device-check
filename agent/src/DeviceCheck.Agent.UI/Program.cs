@@ -11,6 +11,10 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // Elevated helper started by the tray app itself (UAC): read the memory controller and exit.
+        // Handled before the single-instance mutex: the tray app is still running and waiting for the result.
+        if (args is [MemoryTimingsService.HelperArgument, var outFile]) return MemoryTimingsService.RunHelper(outFile);
+
         using var mutex = new Mutex(true, MutexName, out bool first);
         if (!first)
         {

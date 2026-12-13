@@ -221,7 +221,10 @@ public sealed class MemoryTimings
     private static Field<T> NoDriver<T>() => F.Unavailable<T>(RegistersSource, F.Reasons.DriverRequired);
 
     public Field<int?> CasLatency { get; set; } = NoDriver<int?>();
+    /// <summary>tRCD for reads (DDR5 controllers keep separate read/write values).</summary>
     public Field<int?> Trcd { get; set; } = NoDriver<int?>();
+    /// <summary>tRCD for writes.</summary>
+    public Field<int?> TrcdWr { get; set; } = NoDriver<int?>();
     public Field<int?> Trp { get; set; } = NoDriver<int?>();
     public Field<int?> Tras { get; set; } = NoDriver<int?>();
     public Field<int?> Trc { get; set; } = NoDriver<int?>();
@@ -231,8 +234,13 @@ public sealed class MemoryTimings
     public Field<int?> Tfaw { get; set; } = NoDriver<int?>();
     public Field<int?> Twr { get; set; } = NoDriver<int?>();
     public Field<int?> Tcwl { get; set; } = NoDriver<int?>();
+    public Field<int?> Trtp { get; set; } = NoDriver<int?>();
+    /// <summary>Refresh interval, cycles.</summary>
+    public Field<int?> Trefi { get; set; } = NoDriver<int?>();
     /// <summary>"1T" | "2T".</summary>
     public Field<string?> CommandRate { get; set; } = NoDriver<string?>();
+    /// <summary>Gear-down mode (DDR4/DDR5 command bus at half rate).</summary>
+    public Field<bool?> GearDown { get; set; } = NoDriver<bool?>();
     /// <summary>Controller to memory clock ratio: "1:1" | "1:2" (Intel Gear 1/2, AMD UCLK=MEMCLK or /2).</summary>
     public Field<string?> ControllerRatio { get; set; } = NoDriver<string?>();
 }
@@ -343,4 +351,26 @@ public sealed class CollectorDiagnostics
     public Dictionary<string, long> SourceTimingsMs { get; set; } = [];
     public List<string> Warnings { get; set; } = [];
     public List<string> Errors { get; set; } = [];
+}
+
+/// <summary>
+/// Result of reading the memory controller (memory_timings v1.0): produced by the elevated helper and merged into
+/// <see cref="MemorySection.Timings"/> by the agent.
+/// </summary>
+public sealed class MemoryTimingsResult
+{
+    public string SchemaVersion { get; init; } = "1.0";
+    public string Kind { get; init; } = "memory_timings";
+    public DateTimeOffset CollectedAt { get; set; } = DateTimeOffset.UtcNow;
+    /// <summary>"ok" | "pawnio_not_installed" | "requires_admin" | "unsupported_platform" | "inconsistent" | "failed".</summary>
+    public string Status { get; set; } = "failed";
+    /// <summary>Technical detail for the log; never shown as the reason code.</summary>
+    public string? Detail { get; set; }
+    /// <summary>e.g. "AMD Zen 4 UMC (DDR5)".</summary>
+    public string? Controller { get; set; }
+    /// <summary>Memory channels the values were read from (UMC indexes).</summary>
+    public List<int> Channels { get; set; } = [];
+    /// <summary>Data rate from the controller's clock ratio (cross-check against SMBIOS).</summary>
+    public int? DataRateMts { get; set; }
+    public MemoryTimings Timings { get; set; } = new();
 }

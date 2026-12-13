@@ -69,6 +69,8 @@ if (-not $SkipTests) {
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
 New-Item -ItemType Directory -Path $dist | Out-Null
 
+# The signed PawnIO module embedded in the agent is LGPL 2.1: its license ships with every package.
+$pawnioLicense = Join-Path $root 'third_party/pawnio-modules/COPYING'
 $singleFile = @('--self-contained', 'true', '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:EnableCompressionInSingleFile=true')
 $framework = @('--self-contained', 'false', '-p:PublishSingleFile=true')
 $files = @()
@@ -79,6 +81,7 @@ function New-Zip([string]$name, [string]$kind, [string[]]$projects, [string[]]$p
         Invoke-Dotnet publish $proj -c $Configuration -r $Runtime -o $out --nologo '-p:DebugType=none' @versionArgs @publishArgs
     }
     Copy-Item (Join-Path $root 'README.md') $out
+    Copy-Item $pawnioLicense (Join-Path $out 'THIRD-PARTY-PawnIO-Modules-LGPL-2.1.txt')
     $zip = Join-Path $dist $name
     Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zip -CompressionLevel Optimal
     return @{ kind = $kind; path = $zip }
@@ -95,6 +98,7 @@ if ($Installer) {
         Invoke-Dotnet publish $proj -c $Configuration -r $Runtime -o $layout --nologo '-p:DebugType=none' --self-contained true @versionArgs
     }
     Copy-Item (Join-Path $root 'README.md') $layout
+    Copy-Item $pawnioLicense (Join-Path $layout 'THIRD-PARTY-PawnIO-Modules-LGPL-2.1.txt')
     $iscc = @(
         (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source,
         "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",

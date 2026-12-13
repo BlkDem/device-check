@@ -24,6 +24,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ScanService _scans;
     private readonly StorageHealthCache _storage;
     private readonly MemoryBenchmarkService _memoryBenchmark;
+    private readonly MemoryTimingsService? _timings;
     private readonly IStaticSite? _site = LoadSite();
     private readonly NotifyIcon _icon;
     private readonly ContextMenuStrip _menu = new();
@@ -51,6 +52,12 @@ internal sealed class TrayApp : ApplicationContext
             new StorageMonitorOptions { AgentVersion = version }));
         _memoryBenchmark = new MemoryBenchmarkService(() => _scans.Latest?.Memory,
             () => new MemoryBenchmark(new MemoryBenchmarkOptions { AgentVersion = version }));
+        // Reading timings needs a driver and elevation; not offered in the Store build.
+        if (InstallKindDetector.Detect(AppContext.BaseDirectory) != InstallKind.Store)
+        {
+            _timings = new MemoryTimingsService();
+            _scans.Completed += r => _timings.Apply(r);
+        }
         _scans.Progress += p => Ui(() => OnProgress(p));
         _scans.Completed += r => Ui(() => OnCompleted(r));
 
@@ -104,6 +111,7 @@ internal sealed class TrayApp : ApplicationContext
                 InstallUpdate = _updates is null ? null : InstallFromApiAsync,
                 MemoryBenchmark = _memoryBenchmark.RunJsonAsync,
                 LatestMemoryBenchmark = () => _memoryBenchmark.Latest,
+                MemoryTimings = _timings is null ? null : ReadTimingsAsync,
                 Site = _site,
             });
         }
@@ -138,6 +146,13 @@ internal sealed class TrayApp : ApplicationContext
         {
             Notify(Strings.UpdateFailed(e.Message), ToolTipIcon.Error);
         }
+    }
+
+    private async Task<string> ReadTimingsAsync(CancellationToken ct)
+    {
+        var r = await _timings!.ReadAsync(ct);
+        _timings.Apply(_scans.Latest);
+        return ReportJson.Serialize(r, indented: false);
     }
 
     // ---------------------------------------------------------------- updates

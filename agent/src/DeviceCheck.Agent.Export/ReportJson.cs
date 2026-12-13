@@ -62,6 +62,12 @@ public static class ReportJson
         return Path.GetFullPath(path);
     }
 
+    /// <summary>MemoryTimingsResult → JSON.</summary>
+    public static string Serialize(MemoryTimingsResult result, bool indented = true) =>
+        JsonSerializer.SerializeToNode(result, indented ? Options : CompactOptions)!.ToJsonString(indented ? Options : CompactOptions);
+
+    public static MemoryTimingsResult? DeserializeMemoryTimings(string json) => JsonSerializer.Deserialize<MemoryTimingsResult>(json, Options);
+
     /// <summary>MemoryBenchmarkReport → JSON.</summary>
     public static string Serialize(Benchmarks.MemoryBenchmarkReport report, bool indented = true)
     {

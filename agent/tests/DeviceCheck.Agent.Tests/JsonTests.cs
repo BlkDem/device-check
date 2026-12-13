@@ -149,7 +149,7 @@ public class JsonTests
             "slots_used", "slots_free", "modules_detected", "rank", "smbios_memory_type", "disk_number", "manufacture_year",
             "physical_sector_bytes", "logical_sector_bytes", "rpm",
             // memory timings are counts of memory clock cycles
-            "cas_latency", "trcd", "trp", "tras", "trc", "trfc", "trrd_s", "trrd_l", "tfaw", "twr", "tcwl"];
+            "cas_latency", "trcd", "trcd_wr", "trp", "tras", "trc", "trfc", "trrd_s", "trrd_l", "tfaw", "twr", "tcwl", "trtp", "trefi"];
         var root = JsonNode.Parse(ReportJson.Serialize(await Report()))!;
 
         var offenders = new List<string>();

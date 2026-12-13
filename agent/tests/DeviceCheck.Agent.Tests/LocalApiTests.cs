@@ -34,6 +34,7 @@ public sealed class LocalApiTests : IAsyncLifetime
             LatestMemoryBenchmark = () => LastBenchmark,
             Update = () => AvailableUpdate,
             InstallUpdate = _ => { InstallCalls++; return Task.FromResult(InstallResult); },
+            MemoryTimings = _ => Task.FromResult("""{"kind":"memory_timings","status":"ok"}"""),
         });
         _http = new HttpClient { BaseAddress = new Uri(_api.BaseUrl) };
     }
@@ -187,6 +188,18 @@ public sealed class LocalApiTests : IAsyncLifetime
         Assert.Equal("not_verified", (string?)(await Body(refused))["error"]);
         InstallResult = "no_update";
         Assert.Equal(HttpStatusCode.Conflict, (await _http.SendAsync(Req(HttpMethod.Post, "/api/update/install"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Memory_timings_endpoint()
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _http.SendAsync(Req(HttpMethod.Post, "/api/memory/timings", auth: false))).StatusCode);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, (await _http.SendAsync(Req(HttpMethod.Get, "/api/memory/timings"))).StatusCode);
+        var r = await _http.SendAsync(Req(HttpMethod.Post, "/api/memory/timings", origin: Site));
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.Equal("memory_timings", (string?)(await Body(r))["kind"]);
+        var status = await Body(await _http.SendAsync(Req(HttpMethod.Get, "/api/status", auth: false)));
+        Assert.Contains("memory_timings", status["features"]!.AsArray().Select(x => (string?)x));
     }
 
     [Fact]
