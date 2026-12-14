@@ -18,7 +18,11 @@ defineProps<{ id: string; icon: string; title: string; subtitle?: string }>()
 </template>
 
 <style scoped>
-.section { counter-increment: sec; padding: 18px 20px 20px; scroll-margin-top: 120px; }
+.section {
+  counter-increment: sec; padding: 18px 20px 20px; scroll-margin-top: 120px;
+  /* off-screen sections are not laid out or painted; the browser remembers their real size once seen */
+  content-visibility: auto; contain-intrinsic-size: auto 900px;
+}
 header {
   position: relative; display: flex; align-items: center; gap: 14px;
   margin: 0 0 10px; padding-bottom: 14px; border-bottom: 1px solid var(--border);

@@ -181,8 +181,7 @@ const confidences = ['exact', 'approximate', 'detected', 'unavailable'] as const
 
 .subnav {
   position: sticky; top: 60px; z-index: 20; display: flex; align-items: center; gap: 12px; justify-content: space-between;
-  padding: 8px 0; background: linear-gradient(180deg, rgba(5, 7, 12, .97), rgba(5, 7, 12, .92));
-  backdrop-filter: blur(8px);
+  padding: 8px 0; background: linear-gradient(180deg, rgba(5, 7, 12, .985), rgba(5, 7, 12, .96));
   border-bottom: 1px solid var(--border);
 }
 .links { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; counter-reset: lk; min-width: 0; }

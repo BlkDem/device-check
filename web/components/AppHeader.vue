@@ -32,8 +32,8 @@ const links = [
 <style scoped>
 .hdr {
   position: sticky; top: 0; z-index: 30;
-  background: linear-gradient(180deg, rgba(5, 7, 12, .96), rgba(6, 9, 15, .88));
-  backdrop-filter: blur(10px);
+  /* opaque enough to read over content; no backdrop-filter: blurring what scrolls under it costs every frame */
+  background: linear-gradient(180deg, rgba(5, 7, 12, .985), rgba(6, 9, 15, .96));
   border-bottom: 1px solid var(--border);
 }
 .hdr::after {
