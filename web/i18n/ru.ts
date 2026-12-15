@@ -691,4 +691,6 @@ export default {
   'mem.t.requires_admin': 'Драйвер отказал в доступе: нужны права администратора.',
   'mem.t.inconsistent': 'Регистры контроллера памяти не прошли проверку согласованности, поэтому вместо неверных цифр ничего не показано.',
   'mem.t.failed': 'Не удалось прочитать тайминги.',
+  // Dashboard tabs: short labels where the section title is long
+  'tab.limitations': 'Ограничения',
 } as Record<string, string>

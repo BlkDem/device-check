@@ -2,7 +2,7 @@
 import { freeSlots } from '~/lib/report'
 import * as S from '~/lib/sections'
 
-const { t, locale } = useI18n()
+const { t, has, locale } = useI18n()
 const { report, origin, agent, storage, storageStatus } = useScan()
 const hide = useState('hideUnavailable', () => false)
 const savedOpen = ref(false)
@@ -15,9 +15,68 @@ useSeoMeta({
 })
 
 const memoryView = computed(() => (report.value ? { ...report.value.memory, slots_free: freeSlots(report.value.memory) } : null))
-const nav = ['cpu', 'motherboard', 'memory', 'gpu', 'storage', 'health', 'displays', 'system', 'browser'] as const
-const shown = (n: string) => (n === 'browser' ? !!report.value?.browser : n === 'health' ? !!agent.value : true)
 const confidences = ['exact', 'approximate', 'detected', 'unavailable'] as const
+
+// ---- tabs: one section at a time; the active tab lives in the URL fragment (#memory) for links, Back and the overview tiles
+const nav = ['cpu', 'motherboard', 'memory', 'gpu', 'storage', 'health', 'displays', 'system', 'browser', 'limitations'] as const
+type Tab = (typeof nav)[number]
+const shown = (n: Tab) => (n === 'browser' ? !!report.value?.browser : n === 'health' ? !!agent.value : true)
+const tabs = computed(() => nav.filter(shown))
+const active = useState<Tab>('dashTab', () => 'cpu')
+const current = computed<Tab>(() => (tabs.value.includes(active.value) ? active.value : 'cpu'))
+const tabIndex = computed(() => tabs.value.indexOf(current.value))
+const tabbar = ref<HTMLElement | null>(null)
+
+const isTab = (h: string): h is Tab => (nav as readonly string[]).includes(h)
+
+/**
+ * Shows the start of the new tab right under the sticky tab bar: always for links and overview tiles ("force"),
+ * otherwise only when the page is already scrolled past the bar (else the reader stays where they are).
+ */
+function revealPanel(force: boolean) {
+  const bar = tabbar.value
+  const panel = document.querySelector<HTMLElement>('.sections[role="tabpanel"]')
+  if (!bar || !panel) return
+  const stickyTop = parseFloat(getComputedStyle(bar).top) || 0
+  const barRect = bar.getBoundingClientRect()
+  if (!force && barRect.top > stickyTop + 1) return
+  const target = panel.getBoundingClientRect().top + scrollY - stickyTop - barRect.height - 12
+  scrollTo({ top: Math.max(0, target), behavior: 'instant' })
+}
+
+function select(tab: Tab, opts: { focus?: boolean; reveal?: false | 'auto' | 'force' } = {}) {
+  active.value = tab
+  if (location.hash !== `#${tab}`) history.replaceState(history.state, '', `${location.pathname}${location.search}#${tab}`)
+  nextTick(() => {
+    const btn = document.getElementById(`tab-${tab}`)
+    btn?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (opts.focus) btn?.focus()
+    const reveal = opts.reveal ?? 'auto'
+    if (reveal) revealPanel(reveal === 'force')
+  })
+}
+
+function onKey(e: KeyboardEvent) {
+  const i = tabIndex.value
+  const last = tabs.value.length - 1
+  const next = { ArrowRight: i === last ? 0 : i + 1, ArrowLeft: i === 0 ? last : i - 1, Home: 0, End: last }[e.key]
+  if (next === undefined) return
+  e.preventDefault()
+  select(tabs.value[next]!, { focus: true })
+}
+
+/** #memory from a link or an overview tile: switch the tab and show it. */
+function fromHash() {
+  const h = decodeURIComponent(location.hash.slice(1))
+  if (isTab(h)) select(h, { reveal: 'force' })
+}
+
+onMounted(() => {
+  const h = decodeURIComponent(location.hash.slice(1))
+  if (isTab(h)) select(h, { reveal: false })
+  addEventListener('hashchange', fromHash)
+})
+onBeforeUnmount(() => removeEventListener('hashchange', fromHash))
 </script>
 
 <template>
@@ -52,24 +111,31 @@ const confidences = ['exact', 'approximate', 'detected', 'unavailable'] as const
       <h3 class="sec-title">{{ t('section.overview') }}</h3>
       <OverviewGrid :report="report" />
 
-      <nav class="subnav">
-        <div class="links">
-          <a v-for="n in nav.filter(shown)" :key="n" :href="`#${n}`">{{ t(`section.${n}`) }}</a>
+      <div ref="tabbar" class="subnav">
+        <div class="links" role="tablist" :aria-label="t('section.overview')" @keydown="onKey">
+          <button
+            v-for="(n, i) in tabs" :id="`tab-${n}`" :key="n" type="button" role="tab"
+            :aria-selected="n === current" :aria-controls="`panel-${n}`" :tabindex="n === current ? 0 : -1"
+            :class="{ on: n === current }" @click="select(n)"
+          >
+            <span class="num" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span>{{ has(`tab.${n}`) ? t(`tab.${n}`) : t(`section.${n}`) }}
+          </button>
         </div>
         <label class="toggle"><input v-model="hide" type="checkbox" /> {{ t('action.hide_unavailable') }}</label>
-      </nav>
+      </div>
 
-      <div class="sections">
-        <SectionCard id="cpu" icon="cpu" :title="t('section.cpu')">
+      <div :id="`panel-${current}`" class="sections" role="tabpanel" :aria-labelledby="`tab-${current}`"
+        :style="{ counterReset: `sec ${tabIndex}` }">
+        <SectionCard v-if="current === 'cpu'" id="cpu" icon="cpu" :title="t('section.cpu')">
           <FieldList :defs="S.CPU_FIELDS" :data="report.cpu" />
         </SectionCard>
 
-        <SectionCard id="motherboard" icon="board" :title="t('section.motherboard')">
+        <SectionCard v-if="current === 'motherboard'" id="motherboard" icon="board" :title="t('section.motherboard')">
           <p v-if="report.scan.source === 'browser'" class="notice"><HwIcon name="info" :size="16" /><span>{{ t('notice.agent') }} <NuxtLink to="/agent">{{ t('cta.go') }}</NuxtLink></span></p>
           <FieldList :defs="S.BOARD_FIELDS" :data="report.motherboard" />
         </SectionCard>
 
-        <SectionCard id="memory" icon="memory" :title="t('section.memory')">
+        <SectionCard v-if="current === 'memory'" id="memory" icon="memory" :title="t('section.memory')">
           <FieldList :defs="S.MEMORY_FIELDS" :data="memoryView" />
           <template v-if="report.memory.timings">
             <h3>{{ t('mem.timings') }}</h3>
@@ -91,7 +157,7 @@ const confidences = ['exact', 'approximate', 'detected', 'unavailable'] as const
           </div>
         </SectionCard>
 
-        <SectionCard id="gpu" icon="gpu" :title="t('section.gpu')" :subtitle="report.scan.source === 'browser' ? t('gpu.single_note') : undefined">
+        <SectionCard v-if="current === 'gpu'" id="gpu" icon="gpu" :title="t('section.gpu')" :subtitle="report.scan.source === 'browser' ? t('gpu.single_note') : undefined">
           <p v-if="!report.gpu.length" class="notice"><HwIcon name="info" :size="16" />{{ t('reason.api_unsupported') }}</p>
           <div v-for="(g, i) in report.gpu" :key="i">
             <h3 v-if="report.gpu.length > 1">{{ t('gpu.adapter', { n: i + 1 }) }}</h3>
@@ -99,7 +165,7 @@ const confidences = ['exact', 'approximate', 'detected', 'unavailable'] as const
           </div>
         </SectionCard>
 
-        <SectionCard id="storage" icon="storage" :title="t('section.storage')">
+        <SectionCard v-if="current === 'storage'" id="storage" icon="storage" :title="t('section.storage')">
           <p v-if="!report.storage.length" class="notice"><HwIcon name="info" :size="16" /><span>{{ t('notice.storage') }} {{ t('notice.agent') }} <NuxtLink to="/agent">{{ t('cta.go') }}</NuxtLink></span></p>
           <div v-for="(d, i) in report.storage" :key="i" class="sub card">
             <FieldList :defs="S.STORAGE_FIELDS" :data="d" />
@@ -109,29 +175,29 @@ const confidences = ['exact', 'approximate', 'detected', 'unavailable'] as const
           <VolumeTable v-else :volumes="report.volumes" />
         </SectionCard>
 
-        <SectionCard v-if="agent" id="health" icon="storage" :title="t('section.health')" :subtitle="t('health.subtitle')">
+        <SectionCard v-if="current === 'health' && agent" id="health" icon="storage" :title="t('section.health')" :subtitle="t('health.subtitle')">
           <p v-if="storageStatus === 'loading'" class="muted">{{ t('health.loading') }}</p>
           <p v-else-if="storageStatus === 'error'" class="notice warn"><HwIcon name="alert" :size="16" />{{ t('health.error') }}</p>
           <p v-else-if="!agent.features.includes('storage_health')" class="notice"><HwIcon name="info" :size="16" /><span>{{ t('health.update_agent') }} <NuxtLink to="/agent">{{ t('cta.go') }}</NuxtLink></span></p>
           <StorageHealth v-else-if="storage" :report="storage" />
         </SectionCard>
 
-        <SectionCard id="displays" icon="display" :title="t('section.displays')" :subtitle="report.scan.source === 'browser' ? t('display.only_current') : undefined">
+        <SectionCard v-if="current === 'displays'" id="displays" icon="display" :title="t('section.displays')" :subtitle="report.scan.source === 'browser' ? t('display.only_current') : undefined">
           <div v-for="(d, i) in report.displays" :key="i">
             <h3 v-if="report.displays.length > 1">{{ t('display.n', { n: i + 1 }) }}</h3>
             <FieldList :defs="S.DISPLAY_FIELDS" :data="d" />
           </div>
         </SectionCard>
 
-        <SectionCard id="system" icon="system" :title="t('section.system')">
+        <SectionCard v-if="current === 'system'" id="system" icon="system" :title="t('section.system')">
           <FieldList :defs="S.SYSTEM_FIELDS" :data="report.system" />
         </SectionCard>
 
-        <SectionCard v-if="report.browser" id="browser" icon="browser" :title="t('section.browser')">
+        <SectionCard v-if="current === 'browser' && report.browser" id="browser" icon="browser" :title="t('section.browser')">
           <FieldList :defs="S.BROWSER_FIELDS" :data="report.browser" />
         </SectionCard>
 
-        <SectionCard id="limitations" icon="alert" :title="t('section.limitations')">
+        <SectionCard v-if="current === 'limitations'" id="limitations" icon="alert" :title="t('section.limitations')">
           <ul class="lims">
             <li v-for="l in report.limitations" :key="l.code"><span class="mono tag">{{ l.section }}</span><span>{{ t(`lim.${l.code}`) }}</span></li>
           </ul>
@@ -184,19 +250,19 @@ const confidences = ['exact', 'approximate', 'detected', 'unavailable'] as const
   padding: 8px 0; background: linear-gradient(180deg, rgba(5, 7, 12, .985), rgba(5, 7, 12, .96));
   border-bottom: 1px solid var(--border);
 }
-.links { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; counter-reset: lk; min-width: 0; }
+/* wide screens: every tab visible, wrapping to a second row if needed; phones: one scrolling row (see media query) */
+.links { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; flex: 1; }
 .links::-webkit-scrollbar { display: none; }
-.links a {
-  counter-increment: lk;
-  display: inline-flex; align-items: baseline; gap: 6px;
-  padding: 6px 10px; color: var(--text-2); white-space: nowrap;
+.links button {
+  display: inline-flex; align-items: baseline; gap: 6px; flex: none; cursor: pointer;
+  padding: 7px 10px; border: 0; background: transparent; color: var(--text-2); white-space: nowrap;
   font: 600 11.5px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .1em;
   box-shadow: inset 0 -2px 0 transparent; transition: color .15s, box-shadow .15s, background-color .15s;
 }
-.links a::before { content: counter(lk, decimal-leading-zero); font-size: 9.5px; color: var(--magenta); letter-spacing: 0; }
-.links a:hover, .links a:focus-visible {
-  color: var(--accent); text-decoration: none; background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); outline: none;
-}
+.links .num { font-size: 9.5px; color: var(--magenta); letter-spacing: 0; }
+.links button:hover { color: var(--text); background: rgba(25, 230, 255, .05); }
+.links button.on { color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+.links button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--yellow); }
 
 .toggle {
   display: flex; align-items: center; gap: 8px; cursor: pointer; white-space: nowrap; flex: none;
@@ -263,6 +329,10 @@ const confidences = ['exact', 'approximate', 'detected', 'unavailable'] as const
 
 @media (max-width: 760px) {
   .subnav { top: 77px; flex-wrap: wrap; }
+  .links {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; flex-basis: 100%;
+    -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent);
+  }
   .sub-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {

@@ -685,4 +685,6 @@ export default {
   'mem.t.requires_admin': 'The driver refused access: administrator rights are needed.',
   'mem.t.inconsistent': 'The memory controller registers did not pass the consistency check, so nothing is shown rather than wrong numbers.',
   'mem.t.failed': 'Could not read the timings.',
+  // Dashboard tabs: short labels where the section title is long
+  'tab.limitations': 'Limitations',
 } as Record<string, string>
