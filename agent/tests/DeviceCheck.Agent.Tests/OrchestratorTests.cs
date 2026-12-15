@@ -52,12 +52,14 @@ public class OrchestratorTests
         var sw = Stopwatch.StartNew();
         var r = await new ScanOrchestrator(
         [
-            new Lambda("blocking", (_, _) => { Thread.Sleep(3000); return Task.CompletedTask; }),
+            new Lambda("blocking", (_, _) => { Thread.Sleep(6000); return Task.CompletedTask; }),
             new Lambda("ignores-token", (_, _) => Task.Delay(Timeout.Infinite)),
             new Lambda("fast", Ok),
-        ], new ScanOptions { CollectorTimeout = TimeSpan.FromMilliseconds(200) }).RunAsync();
+        // 1 s, not less: on a busy CI runner the thread pool may start the fast collector a few hundred ms late
+        // while the blocking one holds a thread, and a tight budget made it time out too.
+        ], new ScanOptions { CollectorTimeout = TimeSpan.FromSeconds(1) }).RunAsync();
 
-        Assert.True(sw.ElapsedMilliseconds < 2500, $"took {sw.ElapsedMilliseconds} ms");
+        Assert.True(sw.ElapsedMilliseconds < 4500, $"took {sw.ElapsedMilliseconds} ms");
         Assert.Equal(new[] { "timeout", "timeout", "ok" }, r.Diagnostics.Collectors.Select(c => c.Status));
     }
 
