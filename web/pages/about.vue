@@ -16,7 +16,7 @@ const statuses = ['exact', 'approximate', 'detected', 'unavailable'] as const
     </ul>
     <h2>{{ t('about.h2_roadmap') }}</h2>
     <ul>
-      <li v-for="i in 4" :key="i">{{ t(`about.r${i}`) }}</li>
+      <li v-for="i in 3" :key="i">{{ t(`about.r${i}`) }}</li>
     </ul>
   </article>
 </template>

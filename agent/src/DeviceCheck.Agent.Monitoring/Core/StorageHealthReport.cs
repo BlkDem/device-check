@@ -31,7 +31,7 @@ public sealed class StorageHealthSection
     /// <summary>Volumes that do not belong to a reported physical disk (network, virtual file systems, subst).</summary>
     public List<VolumeHealth> OtherVolumes { get; set; } = [];
 
-    /// <summary>Alert Engine output (stage 2). Always empty in stage 1.</summary>
+    /// <summary>Health Engine findings, most severe first. Empty when nothing needs attention.</summary>
     public List<HealthAlert> Alerts { get; set; } = [];
 }
 
@@ -60,7 +60,11 @@ public sealed class StorageHealthDevice
 
 public sealed class DeviceHealth
 {
-    /// <summary>Device Check assessment: healthy | good | warning | critical | unknown. Produced by the Health Engine (stage 2).</summary>
+    /// <summary>
+    /// Device Check assessment: healthy | good | warning | critical, set by the Health Engine from SMART / NVMe health and the
+    /// Windows status. Unavailable when there is nothing to judge by (no_health_data) or SMART was not sampled (quick sample).
+    /// Temperature and free space do not change it: they are conditions, reported as alerts.
+    /// </summary>
     public Field<string?> Status { get; set; } = F.Unavailable<string?>("health engine", "not_evaluated");
     /// <summary>Health reported by Windows Storage Management: healthy | warning | unhealthy | unknown.</summary>
     public Field<string?> OsStatus { get; set; } = F.None<string?>();
@@ -200,20 +204,34 @@ public sealed class VolumeHealth
     public Field<string?> HealthStatus { get; set; } = F.None<string?>();
 }
 
-/// <summary>Alert Engine record (stage 2). Declared now so the schema slot is stable.</summary>
+/// <summary>
+/// Health Engine finding. Text is never stored here: the dashboard and the tray build it from <see cref="Type"/>,
+/// <see cref="Reason"/>, <see cref="Value"/> and <see cref="Threshold"/>, so the report stays language-neutral.
+/// </summary>
 public sealed class HealthAlert
 {
+    /// <summary>Stable for the same problem on the same device: "{type}:{device or volume id}[:{reason}]".</summary>
     public string Id { get; set; } = "";
-    /// <summary>low_disk_space | critical_disk_space | high_temperature | smart_warning | smart_critical | ssd_wear | media_errors | smart_unavailable.</summary>
+    /// <summary>
+    /// smart_critical | smart_warning | ssd_wear | media_errors | interface_errors | high_temperature |
+    /// low_disk_space | critical_disk_space | battery_wear.
+    /// </summary>
     public string Type { get; set; } = "";
     /// <summary>info | warning | critical | emergency.</summary>
     public string Severity { get; set; } = "";
+    /// <summary>Specific cause within the type (nvme_spare_below_threshold, reallocated_sectors, manufacturer_threshold…).</summary>
+    public string Reason { get; set; } = "";
     public DateTimeOffset DetectedAt { get; set; }
+    /// <summary>Indicator the alert is based on (e.g. "NVMe Health Log: Percentage Used").</summary>
     public string Source { get; set; } = "";
     public string? DeviceId { get; set; }
     public string? VolumeId { get; set; }
-    public string Description { get; set; } = "";
-    public string Recommendation { get; set; } = "";
+    /// <summary>Measured value that triggered the alert (°C, %, count), when there is one.</summary>
+    public double? Value { get; set; }
+    /// <summary>Threshold it crossed, in the same unit.</summary>
+    public double? Threshold { get; set; }
+    /// <summary>"celsius" | "percent" | "count" | null.</summary>
+    public string? Unit { get; set; }
     /// <summary>active | resolved | acknowledged.</summary>
     public string Status { get; set; } = "active";
 }

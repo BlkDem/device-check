@@ -34,5 +34,28 @@ internal static class Strings
     public static string UpToDate(string v) => L($"Установлена последняя версия ({v})", $"You have the latest version ({v})");
     public static string Updating => L("Загрузка обновления…", "Downloading the update…");
     public static string UpdateFailed(string msg) => L($"Обновление не удалось: {msg}", $"Update failed: {msg}");
+    public static string HealthTitle => L("Device Check: нужно внимание", "Device Check: attention needed");
+    public static string MoreAlerts(int n) => L($"И ещё предупреждений: {n}. Подробности — на дашборде.", $"{n} more alert(s). Details on the dashboard.");
+
+    private static string Num(double? v) => v is { } x ? Math.Round(x, 1).ToString(CultureInfo.CurrentCulture) : "?";
+
+    /// <summary>One-line text of a Health Engine alert for the tray. The dashboard has the full explanation.</summary>
+    public static string Alert(Monitoring.Core.HealthAlert a, string? subject)
+    {
+        var who = subject ?? L("Диск", "Drive");
+        return a.Type switch
+        {
+            "smart_critical" => L($"{who}: диск сообщает о неисправности. Сохраните важные данные.", $"{who}: the drive reports a failure. Back up important data."),
+            "smart_warning" => L($"{who}: признаки деградации по SMART. Сохраните важные данные.", $"{who}: SMART shows signs of degradation. Back up important data."),
+            "media_errors" => L($"{who}: ошибки носителя ({Num(a.Value)}). Сохраните важные данные.", $"{who}: media errors ({Num(a.Value)}). Back up important data."),
+            "ssd_wear" => L($"{who}: ресурс записи израсходован на {Num(a.Value)}%.", $"{who}: {Num(a.Value)}% of the rated write endurance used."),
+            "interface_errors" => L($"{who}: ошибки передачи данных ({Num(a.Value)}). Проверьте кабель.", $"{who}: data transfer errors ({Num(a.Value)}). Check the cable."),
+            "high_temperature" => L($"{who}: температура {Num(a.Value)} °C.", $"{who}: temperature {Num(a.Value)} °C."),
+            "critical_disk_space" or "low_disk_space" => L($"На диске {subject ?? "?"} почти нет места: свободно {Num(a.Value)}%.", $"Drive {subject ?? "?"} is almost full: {Num(a.Value)}% free."),
+            "battery_wear" => L($"Аккумулятор изношен: осталось {Num(a.Value)}% от паспортной ёмкости.", $"Battery is worn: {Num(a.Value)}% of the design capacity left."),
+            _ => L($"{who}: {a.Type}", $"{who}: {a.Type}"),
+        };
+    }
+
     public static string SaveFailed(string msg) => L($"Не удалось сохранить: {msg}", $"Could not save: {msg}");
 }

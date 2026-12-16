@@ -7,6 +7,8 @@ describe('parseAgentHash', () => {
   it('reads port and token from the tray link fragment', () => {
     expect(parseAgentHash(`#agent=47615&token=${TOKEN}`)).toEqual({ port: 47615, token: TOKEN })
     expect(parseAgentHash(`agent=50123&token=${TOKEN}`)).toEqual({ port: 50123, token: TOKEN })
+    expect(parseAgentHash(`#agent=47615&token=${TOKEN}&tab=health`)).toEqual({ port: 47615, token: TOKEN, tab: 'health' })
+    expect(parseAgentHash(`#agent=47615&token=${TOKEN}&tab=<x>`)).toEqual({ port: 47615, token: TOKEN })
   })
 
   it('rejects anything malformed', () => {

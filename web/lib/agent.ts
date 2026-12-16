@@ -1,3 +1,4 @@
+import type { BatteryHealthReport } from './battery'
 import type { MemoryBenchmarkReport } from './benchmark'
 import type { StorageHealthReport } from './storage'
 import type { HardwareReport, MemoryTimingsResult } from './types'
@@ -9,6 +10,8 @@ import type { HardwareReport, MemoryTimingsResult } from './types'
 export interface AgentLink {
   port: number
   token: string
+  /** Dashboard tab to open (agent ≥ 0.7: a health notification opens "health") */
+  tab?: string
 }
 
 export interface AgentStatus {
@@ -16,7 +19,7 @@ export interface AgentStatus {
   agent_version: string
   schema_version: string
   last_scan: { id: string; created_at: string } | null
-  /** 'hardware', 'storage_health' (agent ≥ 0.2), 'memory_benchmark' (agent ≥ 0.4), 'update' (agent ≥ 0.5) */
+  /** 'hardware', 'storage_health' (agent ≥ 0.2), 'memory_benchmark' (agent ≥ 0.4), 'update' (agent ≥ 0.5), 'memory_timings' (0.6), 'battery_health' (0.7) */
   features?: string[]
   /** Agent ≥ 0.5: newer release found by the agent's daily check; null when up to date */
   update?: AgentUpdate | null
@@ -42,15 +45,16 @@ export function parseAgentHash(hash: string): AgentLink | null {
   const port = Number(p.get('agent'))
   const token = p.get('token') ?? ''
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^[A-Za-z0-9_-]{20,}$/.test(token)) return null
-  return { port, token }
+  const tab = p.get('tab')
+  return tab && /^[a-z]{1,20}$/.test(tab) ? { port, token, tab } : { port, token }
 }
 
 /** Takes the link from the URL (and removes it from the address bar), else from this tab's session. */
 export function takeAgentLink(): AgentLink | null {
   const fromHash = parseAgentHash(location.hash)
   if (fromHash) {
-    history.replaceState(history.state, '', location.pathname + location.search)
-    try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(fromHash)) } catch {}
+    history.replaceState(history.state, '', location.pathname + location.search + (fromHash.tab ? `#${fromHash.tab}` : ''))
+    try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ port: fromHash.port, token: fromHash.token })) } catch {}
     return fromHash
   }
   try {
@@ -110,6 +114,9 @@ export async function agentReport(link: AgentLink, fresh: boolean): Promise<Hard
 
 /** Storage health from the agent's monitor (agent ≥ 0.2; the agent caches it for 60 s). */
 export const agentStorage = (link: AgentLink) => call<StorageHealthReport>(link, '/api/storage')
+
+/** Battery health (agent ≥ 0.7): wear against the design capacity, cycles, charge state. */
+export const agentBattery = (link: AgentLink) => call<BatteryHealthReport>(link, '/api/battery')
 
 /** Runs the memory benchmark on the agent (about 10 s, joins a run in progress). */
 export const agentRunMemoryBenchmark = (link: AgentLink) => call<MemoryBenchmarkReport>(link, '/api/memory/benchmark', 'POST', 120_000)

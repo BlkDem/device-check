@@ -7,6 +7,8 @@ const paths: Record<string, string> = {
   memory: 'M3 7h18v9H3zM6 10v3M9.5 10v3M13 10v3M16.5 10v3M3 16v2M7 16v2M11 16v2M15 16v2M19 16v2',
   gpu: 'M2 6h17v10H2zM19 9h3M19 13h3M6 16v3M11 16v3M9 11m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M15 9v4',
   storage: 'M4 5h16v14H4zM4 14h16M8 17h.01M12 17h4',
+  battery: 'M3 7h16v10H3zM19 10h2v4h-2M6 10v4M9.5 10v4M13 10v4',
+  heart: 'M12 20s-7-4.5-9-9a4.5 4.5 0 0 1 9-3 4.5 4.5 0 0 1 9 3c-2 4.5-9 9-9 9zM3 12h5l2-3 3 6 2-3h6',
   display: 'M3 4h18v12H3zM8 20h8M12 16v4',
   system: 'M4 5h16v11H4zM2 19h20M9 9l-2 2 2 2M15 9l2 2-2 2',
   browser: 'M3 5h18v14H3zM3 9h18M6 7h.01M8.5 7h.01',

@@ -30,6 +30,9 @@ public sealed class LocalApiOptions
     /// <summary>Storage health provider (StorageHealthReport JSON). Null = endpoint disabled.</summary>
     public Func<CancellationToken, Task<string>>? StorageHealth { get; init; }
 
+    /// <summary>Battery health provider (BatteryHealthReport JSON). Null = endpoint disabled.</summary>
+    public Func<CancellationToken, Task<string>>? BatteryHealth { get; init; }
+
     /// <summary>
     /// Memory benchmark: runs one (or joins the running one) and returns MemoryBenchmarkReport JSON. Null = endpoint disabled.
     /// </summary>
@@ -199,7 +202,7 @@ public sealed class LocalApiServer : IAsyncDisposable
             case "/api/version" when get:
                 await Json(res, new { _options.AgentVersion, SchemaVersion = SchemaInfo.Version, ApiVersion });
                 return;
-            case "/api/status" or "/api/version" or "/api/scan" or "/api/report" or "/api/storage" or "/api/memory/benchmark" or "/api/update/install" or "/api/memory/timings":
+            case "/api/status" or "/api/version" or "/api/scan" or "/api/report" or "/api/storage" or "/api/battery" or "/api/memory/benchmark" or "/api/update/install" or "/api/memory/timings":
             case var p when p.StartsWith("/api/report/", StringComparison.Ordinal):
                 break;
             default:
@@ -230,6 +233,19 @@ public sealed class LocalApiServer : IAsyncDisposable
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 await Error(res, 500, "storage_failed");
+                return;
+            }
+            res.ContentType = "application/json; charset=utf-8";
+            await res.WriteAsync(json, Encoding.UTF8);
+        }
+        else if (path == "/api/battery" && get)
+        {
+            if (_options.BatteryHealth is null) { await Error(res, 404, "not_available"); return; }
+            string json;
+            try { json = await _options.BatteryHealth(_lifetime.Token); }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                await Error(res, 500, "battery_failed");
                 return;
             }
             res.ContentType = "application/json; charset=utf-8";
@@ -331,6 +347,7 @@ public sealed class LocalApiServer : IAsyncDisposable
     {
         var f = new List<string> { "hardware" };
         if (_options.StorageHealth is not null) f.Add("storage_health");
+        if (_options.BatteryHealth is not null) f.Add("battery_health");
         if (_options.MemoryBenchmark is not null) f.Add("memory_benchmark");
         if (_options.Update is not null) f.Add("update");
         if (_options.MemoryTimings is not null) f.Add("memory_timings");

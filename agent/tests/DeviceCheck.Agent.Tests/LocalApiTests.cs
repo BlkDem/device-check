@@ -30,6 +30,7 @@ public sealed class LocalApiTests : IAsyncLifetime
         {
             PreferredPort = 0, AllowedOrigins = [Site], AgentVersion = "0.1.0-test",
             StorageHealth = async _ => { StorageCalls++; await Task.Yield(); return """{"kind":"storage_health"}"""; },
+            BatteryHealth = _ => Task.FromResult("""{"kind":"battery_health"}"""),
             MemoryBenchmark = async _ => { BenchmarkCalls++; await Task.Yield(); return LastBenchmark = """{"kind":"memory_benchmark"}"""; },
             LatestMemoryBenchmark = () => LastBenchmark,
             Update = () => AvailableUpdate,
@@ -133,6 +134,19 @@ public sealed class LocalApiTests : IAsyncLifetime
 
         var status = await Body(await _http.SendAsync(Req(HttpMethod.Get, "/api/status", auth: false)));
         Assert.Contains("storage_health", status["features"]!.AsArray().Select(x => (string?)x));
+    }
+
+    [Fact]
+    public async Task Battery_health_endpoint()
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _http.SendAsync(Req(HttpMethod.Get, "/api/battery", auth: false))).StatusCode);
+        var r = await _http.SendAsync(Req(HttpMethod.Get, "/api/battery", origin: Site));
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.Equal("battery_health", (string?)(await Body(r))["kind"]);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, (await _http.SendAsync(Req(HttpMethod.Post, "/api/battery"))).StatusCode);
+
+        var status = await Body(await _http.SendAsync(Req(HttpMethod.Get, "/api/status", auth: false)));
+        Assert.Contains("battery_health", status["features"]!.AsArray().Select(x => (string?)x));
     }
 
     [Fact]

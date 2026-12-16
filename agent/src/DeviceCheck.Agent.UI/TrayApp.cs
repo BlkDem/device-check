@@ -6,6 +6,9 @@ using DeviceCheck.Agent.Core.Collection;
 using DeviceCheck.Agent.Core.Model;
 using DeviceCheck.Agent.Export;
 using DeviceCheck.Agent.LocalApi;
+using DeviceCheck.Agent.Monitoring.Battery;
+using DeviceCheck.Agent.Monitoring.Core;
+using DeviceCheck.Agent.Monitoring.Health;
 using DeviceCheck.Agent.Monitoring.Storage;
 using DeviceCheck.Agent.UI.Updates;
 using DeviceCheck.Agent.Windows;
@@ -22,7 +25,11 @@ internal sealed class TrayApp : ApplicationContext
     private readonly string _version;
     private readonly SynchronizationContext _ui;
     private readonly ScanService _scans;
-    private readonly StorageHealthCache _storage;
+    private readonly HealthCache<StorageHealthReport> _storage;
+    private readonly HealthCache<BatteryHealthReport> _battery;
+    private readonly AlertNotifier _notifier = new();
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _balloonOpensHealth;
     private readonly MemoryBenchmarkService _memoryBenchmark;
     private readonly MemoryTimingsService? _timings;
     private readonly IStaticSite? _site = LoadSite();
@@ -48,8 +55,10 @@ internal sealed class TrayApp : ApplicationContext
         _scans = new ScanService(
             () => CollectorSet.Create(wmi, new SmbiosSource(), new ProcessorSource(), new GraphicsSource(), new DisplaySource(), new PlatformSource()),
             new ScanOptions { AgentVersion = version, CollectorTimeout = TimeSpan.FromSeconds(20), MaxParallelism = 3 });
-        _storage = new StorageHealthCache(new StorageHealthMonitor(wmi, new StorageDeviceSource(), new PlatformSource(),
-            new StorageMonitorOptions { AgentVersion = version }));
+        _storage = new HealthCache<StorageHealthReport>(new StorageHealthMonitor(wmi, new StorageDeviceSource(), new PlatformSource(),
+            new StorageMonitorOptions { AgentVersion = version }), r => ReportJson.Serialize(r, indented: false), TimeSpan.FromSeconds(60));
+        _battery = new HealthCache<BatteryHealthReport>(new BatteryHealthMonitor(new BatterySource(), version),
+            r => ReportJson.Serialize(r, indented: false), TimeSpan.FromSeconds(10));
         _memoryBenchmark = new MemoryBenchmarkService(() => _scans.Latest?.Memory,
             () => new MemoryBenchmark(new MemoryBenchmarkOptions { AgentVersion = version }));
         // Reading timings needs a driver and elevation; not offered in the Store build.
@@ -80,6 +89,7 @@ internal sealed class TrayApp : ApplicationContext
             Visible = true,
         };
         _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) OpenSite(); };
+        _icon.BalloonTipClicked += (_, _) => { if (_balloonOpensHealth) OpenSite("health"); };
 
         // A second launch of the EXE signals this event: open the site instead of starting another agent.
         _openWait = ThreadPool.RegisterWaitForSingleObject(openRequest, (_, _) => Ui(OpenSite), null, Timeout.Infinite, false);
@@ -107,6 +117,7 @@ internal sealed class TrayApp : ApplicationContext
                 AllowedOrigins = _settings.AllowedOrigins,
                 AgentVersion = _version,
                 StorageHealth = _storage.GetJsonAsync,
+                BatteryHealth = _battery.GetJsonAsync,
                 Update = _updates is null ? null : UpdateStatus,
                 InstallUpdate = _updates is null ? null : InstallFromApiAsync,
                 MemoryBenchmark = _memoryBenchmark.RunJsonAsync,
@@ -128,6 +139,7 @@ internal sealed class TrayApp : ApplicationContext
         }
         else Notify(Strings.RunningInTray);
         Scan();
+        if (_settings.HealthNotifications) _ = WatchHealthAsync(_lifetime.Token);
         if (_settings.UpdateNow) await UpdateNowAsync();
         _updates?.StartPeriodicChecks();
     }
@@ -153,6 +165,65 @@ internal sealed class TrayApp : ApplicationContext
         var r = await _timings!.ReadAsync(ct);
         _timings.Apply(_scans.Latest);
         return ReportJson.Serialize(r, indented: false);
+    }
+
+    // ---------------------------------------------------------------- health alerts
+
+    /// <summary>First check a little after start (the scan comes first), then every 30 minutes.</summary>
+    internal static readonly TimeSpan HealthFirstCheck = TimeSpan.FromMinutes(2), HealthInterval = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// Background health check: storage (cached SMART sample) and battery through the Health Engine; announces new
+    /// serious alerts in the tray. Turned off with "health_notifications": false or --no-health-notifications.
+    /// </summary>
+    private async Task WatchHealthAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(HealthFirstCheck, ct).ConfigureAwait(false);
+            while (!ct.IsCancellationRequested)
+            {
+                var found = new List<(HealthAlert Alert, string? Subject)>();
+                try
+                {
+                    var (r, _) = await _storage.GetAsync(ct).ConfigureAwait(false);
+                    found.AddRange(r.StorageHealth.Alerts.Select(a => (a, Subject(r, a))));
+                }
+                catch (Exception e) when (e is not OperationCanceledException) { }
+                try
+                {
+                    var (r, _) = await _battery.GetAsync(ct).ConfigureAwait(false);
+                    found.AddRange(r.BatteryHealth.Alerts.Select(a => (a, (string?)null)));
+                }
+                catch (Exception e) when (e is not OperationCanceledException) { }
+
+                var fresh = _notifier.Next(found.Select(f => f.Alert)).Select(a => found.First(f => f.Alert == a)).ToList();
+                if (fresh.Count > 0) Ui(() => NotifyHealth(fresh));
+                await Task.Delay(HealthInterval, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    /// <summary>What the alert is about, for the notification: the volume letter or the drive model.</summary>
+    internal static string? Subject(StorageHealthReport r, HealthAlert a)
+    {
+        var sh = r.StorageHealth;
+        if (a.VolumeId is { } vid)
+            return sh.Devices.SelectMany(d => d.Volumes).Concat(sh.OtherVolumes).FirstOrDefault(v => v.Id == vid)?.Letter.Value;
+        var d = sh.Devices.FirstOrDefault(d => d.Id == a.DeviceId);
+        return d?.Model.Value ?? (d?.DiskNumber.Value is int n ? $"#{n}" : null);
+    }
+
+    private void NotifyHealth(List<(HealthAlert Alert, string? Subject)> alerts)
+    {
+        if (_exiting) return;
+        var (first, subject) = alerts[0];
+        var text = Strings.Alert(first, subject);
+        if (alerts.Count > 1) text += "\n" + Strings.MoreAlerts(alerts.Count - 1);
+        var icon = first.Severity is "critical" or "emergency" ? ToolTipIcon.Error : ToolTipIcon.Warning;
+        _icon.ShowBalloonTip(10000, Strings.HealthTitle, Clip(text, 255), icon);
+        _balloonOpensHealth = true;
     }
 
     // ---------------------------------------------------------------- updates
@@ -235,6 +306,7 @@ internal sealed class TrayApp : ApplicationContext
     private async Task HandOverAsync(string installer)
     {
         _exiting = true;
+        _lifetime.Cancel();
         _icon.Visible = false;
         if (_api is not null) await _api.DisposeAsync();
         _releaseInstance(); // the installer waits for the agent's mutex (AppMutex) to disappear
@@ -284,14 +356,16 @@ internal sealed class TrayApp : ApplicationContext
         if (!_siteOpenedOnStart && _api is null) Notify(_status.Text);
     }
 
-    private void OpenSite()
+    private void OpenSite() => OpenSite(null);
+
+    private void OpenSite(string? tab)
     {
         if (_api is null || _exiting) return;
         try
         {
             var url = _site is not null && _settings.Dashboard == "local"
-                ? AgentSettings.LocalLink(_api.BaseUrl, _api.Port, _api.Token)
-                : _settings.SiteLink(_api.Port, _api.Token);
+                ? AgentSettings.LocalLink(_api.BaseUrl, _api.Port, _api.Token, tab)
+                : _settings.SiteLink(_api.Port, _api.Token, tab);
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
         }
         catch (Exception e)
@@ -337,6 +411,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (_exiting) return;
         _exiting = true;
+        _lifetime.Cancel();
         _icon.Visible = false;
         if (_api is not null) await _api.DisposeAsync(); // closes the port before the process ends
         ExitThread();
@@ -357,13 +432,16 @@ internal sealed class TrayApp : ApplicationContext
         return string.Join(" · ", parts);
     }
 
-    private void Notify(string text, ToolTipIcon kind = ToolTipIcon.Info) =>
+    private void Notify(string text, ToolTipIcon kind = ToolTipIcon.Info)
+    {
+        _balloonOpensHealth = false;
         _icon.ShowBalloonTip(4000, "Device Check Agent", text, kind);
+    }
 
     private void Ui(Action a) => _ui.Post(_ => a(), null);
 
-    // NotifyIcon.Text is limited to 127 characters.
-    private static string Clip(string s) => s.Length <= 127 ? s : s[..126] + "…";
+    // NotifyIcon.Text is limited to 127 characters, a balloon text to 255.
+    private static string Clip(string s, int max = 127) => s.Length <= max ? s : s[..(max - 1)] + "…";
 
     /// <summary>The site build embedded at publish time; null in development builds (then the public site is used).</summary>
     private static IStaticSite? LoadSite()

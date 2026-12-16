@@ -245,7 +245,8 @@ public class StorageMonitorTests
         Assert.Contains(r.Limitations, l => l.Code == "usb_smart_unavailable");
         // Missing SMART is never turned into a bad health status.
         Assert.All(r.StorageHealth.Devices, d => Assert.NotEqual("critical", d.Health.Status.Value));
-        Assert.All(r.StorageHealth.Devices, d => Assert.Equal("not_evaluated", d.Health.Status.Reason));
+        Assert.All(r.StorageHealth.Devices.Where(d => !d.Smart.Interface.HasValue && d.Health.Status.HasValue),
+            d => Assert.Equal("os_status_only", d.Health.Status.Note));
         Assert.All(r.Diagnostics.Collectors, c => Assert.Equal("ok", c.Status)); // denial is a limitation, not an error
         Assert.Equal("nvme_health_log", Disk(r, 0).Smart.Interface.Value);
     }

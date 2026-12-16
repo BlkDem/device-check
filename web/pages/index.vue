@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { freeSlots } from '~/lib/report'
+import type { HealthAlert } from '~/lib/storage'
 import * as S from '~/lib/sections'
 
 const { t, has, locale } = useI18n()
-const { report, origin, agent, storage, storageStatus } = useScan()
+const { report, origin, agent, storage, storageStatus, battery } = useScan()
 const hide = useState('hideUnavailable', () => false)
 const savedOpen = ref(false)
 
@@ -13,6 +14,22 @@ useSeoMeta({
   ogTitle: () => `${t('seo.home.title')} — Device Check`,
   ogDescription: () => t('seo.home.desc'),
 })
+
+// ---- health: Health Engine alerts of the agent (≥ 0.7 — the version that also reports the battery)
+const engine = computed(() => !!agent.value?.features.includes('battery_health'))
+const batteries = computed(() => battery.value?.battery_health.batteries ?? [])
+const alerts = computed(() => [...(storage.value?.storage_health.alerts ?? []), ...(battery.value?.battery_health.alerts ?? [])])
+function alertSubject(a: HealthAlert): string {
+  const sh = storage.value?.storage_health
+  if (a.volume_id && sh) {
+    const v = [...sh.devices.flatMap((d) => d.volumes), ...sh.other_volumes].find((x) => x.id === a.volume_id)
+    if (v?.letter.value) return v.letter.value
+  }
+  const d = sh?.devices.find((x) => x.id === a.device_id)
+  if (d) return d.model.value ?? `${t('sh.disk')} ${d.disk_number.value}`
+  const b = batteries.value.find((x) => x.id === a.device_id)
+  return b?.name.value ?? t('bat.battery')
+}
 
 const memoryView = computed(() => (report.value ? { ...report.value.memory, slots_free: freeSlots(report.value.memory) } : null))
 const confidences = ['exact', 'approximate', 'detected', 'unavailable'] as const
@@ -175,11 +192,20 @@ onBeforeUnmount(() => removeEventListener('hashchange', fromHash))
           <VolumeTable v-else :volumes="report.volumes" />
         </SectionCard>
 
-        <SectionCard v-if="current === 'health' && agent" id="health" icon="storage" :title="t('section.health')" :subtitle="t('health.subtitle')">
+        <SectionCard v-if="current === 'health' && agent" id="health" icon="heart" :title="t('section.health')" :subtitle="t(engine ? 'health.subtitle2' : 'health.subtitle')">
+          <template v-if="engine && (storage || battery)">
+            <h3>{{ t('health.alerts') }}</h3>
+            <HealthAlerts :alerts="alerts" :subject="alertSubject" />
+          </template>
+          <h3 v-if="engine">{{ t('health.drives') }}</h3>
           <p v-if="storageStatus === 'loading'" class="muted">{{ t('health.loading') }}</p>
           <p v-else-if="storageStatus === 'error'" class="notice warn"><HwIcon name="alert" :size="16" />{{ t('health.error') }}</p>
           <p v-else-if="!agent.features.includes('storage_health')" class="notice"><HwIcon name="info" :size="16" /><span>{{ t('health.update_agent') }} <NuxtLink to="/agent">{{ t('cta.go') }}</NuxtLink></span></p>
-          <StorageHealth v-else-if="storage" :report="storage" />
+          <StorageHealth v-else-if="storage" :report="storage" :engine="engine" />
+          <template v-if="batteries.length">
+            <h3>{{ t('health.battery') }}</h3>
+            <BatteryHealth :batteries="batteries" />
+          </template>
         </SectionCard>
 
         <SectionCard v-if="current === 'displays'" id="displays" icon="display" :title="t('section.displays')" :subtitle="report.scan.source === 'browser' ? t('display.only_current') : undefined">

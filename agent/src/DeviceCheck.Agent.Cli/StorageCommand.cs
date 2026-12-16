@@ -104,6 +104,7 @@ internal static class StorageCommand
             var s = d.Smart;
             var t = d.Temperature;
             Console.WriteLine($"\nDisk {d.DiskNumber.Value}  {V(d.Model)}  [{V(d.Type)}]  {Size(d.CapacityBytes.Value)}  id {d.Id}");
+            Console.WriteLine($"  Status          {V(d.Health.Status)}");
             Console.WriteLine($"  Windows health  {V(d.Health.OsStatus)}  ({V(d.Health.OperationalStatus, x => string.Join(",", x!))})   predict failure: {V(d.Health.PredictFailure)}");
             Console.WriteLine($"  Temperature     {V(t.CurrentCelsius, c => $"{c} °C")}   warning {V(t.WarningCelsius, c => $"{c} °C")}   critical {V(t.CriticalCelsius, c => $"{c} °C")}");
             Console.WriteLine($"  SMART           {V(s.Interface)}");
@@ -129,6 +130,8 @@ internal static class StorageCommand
             foreach (var v in sh.OtherVolumes) PrintVolume(v);
         }
 
+        PrintAlerts(sh.Alerts);
+
         Console.WriteLine($"\nCollectors ({r.Diagnostics.DurationMs} ms):");
         foreach (var c in r.Diagnostics.Collectors)
         {
@@ -137,6 +140,17 @@ internal static class StorageCommand
             foreach (var w in c.Warnings) Console.WriteLine($"      warn:  {w}");
         }
         if (r.Limitations.Count > 0) Console.WriteLine("Limitations: " + string.Join(", ", r.Limitations.Select(l => $"{l.Section}:{l.Code}")));
+    }
+
+    internal static void PrintAlerts(List<HealthAlert> alerts)
+    {
+        Console.WriteLine(alerts.Count == 0 ? "\nAlerts: none" : $"\nAlerts ({alerts.Count}):");
+        foreach (var a in alerts)
+        {
+            string unit = a.Unit switch { "celsius" => " °C", "percent" => "%", _ => "" };
+            string value = a.Value is { } v ? $"  {v.ToString(CultureInfo.InvariantCulture)}{unit}" + (a.Threshold is { } t ? $" (threshold {t.ToString(CultureInfo.InvariantCulture)}{unit})" : "") : "";
+            Console.WriteLine($"  {a.Severity,-9} {a.Type,-20} {a.Reason}{value}  [{a.Source}]");
+        }
     }
 
     private static void PrintVolume(VolumeHealth v) =>

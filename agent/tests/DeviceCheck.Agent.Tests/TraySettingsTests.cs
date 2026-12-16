@@ -78,3 +78,39 @@ public class TraySettingsTests
             TrayApp.Summary(r));
     }
 }
+
+public class TrayHealthTests
+{
+    [Fact]
+    public void Health_notifications_are_on_by_default_and_can_be_turned_off()
+    {
+        Assert.True(AgentSettings.Load(null, []).HealthNotifications);
+        Assert.False(AgentSettings.Load(null, ["--no-health-notifications"]).HealthNotifications);
+    }
+
+    [Fact]
+    public void Notification_opens_the_health_tab()
+    {
+        Assert.Equal("http://127.0.0.1:47615/#agent=47615&token=abc&tab=health", AgentSettings.LocalLink("http://127.0.0.1:47615", 47615, "abc", "health"));
+        var s = AgentSettings.Load(null, []);
+        Assert.EndsWith("#agent=47615&token=abc&tab=health", s.SiteLink(47615, "abc", "health"));
+    }
+
+    [Fact]
+    public async Task Alert_subject_and_text()
+    {
+        var r = await StorageMachines.Monitor().SampleAsync(Monitoring.Core.SampleKind.Full);
+        var space = r.StorageHealth.Alerts.First(a => a.Type == "critical_disk_space");
+        Assert.Equal("E:", TrayApp.Subject(r, space));
+        var hdd = r.StorageHealth.Alerts.First(a => a.Type == "smart_warning");
+        Assert.Equal("WDC WD40EZRZ-00GXCB0", TrayApp.Subject(r, hdd));
+
+        // Every alert type has its own tray text (not the generic fallback with the raw code).
+        foreach (var type in Monitoring.Health.HealthEngine.AlertTypes)
+        {
+            var text = Strings.Alert(new Monitoring.Core.HealthAlert { Type = type, Value = 12.5 }, "X:");
+            Assert.DoesNotContain(type, text);
+            Assert.True(text.Length is > 10 and < 200, text);
+        }
+    }
+}

@@ -37,10 +37,10 @@
 `DeviceCheck.Agent.json` рядом с EXE:
 
 ```json
-{ "dashboard": "local", "site_url": "https://device-check.umolab.ru", "allowed_origins": [], "port": 47615, "open_site_on_start": true, "check_updates": true }
+{ "dashboard": "local", "site_url": "https://device-check.umolab.ru", "allowed_origins": [], "port": 47615, "open_site_on_start": true, "check_updates": true, "health_notifications": true }
 ```
 
-Аргументы командной строки: `--site <url>` (открывать сайт вместо встроенного дашборда), `--port <n>`, `--no-open`, `--no-update-check`, `--update` (проверить и сразу установить обновление, без открытия сайта). По умолчанию порт — `47615`. Если он занят, агент берёт случайный свободный, и он попадает в ссылку.
+Аргументы командной строки: `--site <url>` (открывать сайт вместо встроенного дашборда), `--port <n>`, `--no-open`, `--no-update-check`, `--no-health-notifications`, `--update` (проверить и сразу установить обновление, без открытия сайта). По умолчанию порт — `47615`. Если он занят, агент берёт случайный свободный, и он попадает в ссылку.
 
 ### Локальный API
 
@@ -53,7 +53,8 @@
 | POST | `/api/scan` | да | запускает скан или присоединяется к идущему → `{ id, created_at }` |
 | GET | `/api/report` | да | последний HardwareReport |
 | GET | `/api/report/{id}` | да | отчёт текущего запуска по id |
-| GET | `/api/storage` | да | StorageHealthReport (кэш 60 с) |
+| GET | `/api/storage` | да | StorageHealthReport с оценкой Health Engine (кэш 60 с) |
+| GET | `/api/battery` | да | BatteryHealthReport: износ, циклы, заряд (кэш 10 с) |
 | POST | `/api/memory/benchmark` | да | запускает тест памяти (≈ 5–10 с) или присоединяется к идущему → MemoryBenchmarkReport |
 | POST | `/api/memory/timings` | да | текущие тайминги из контроллера памяти: агент запускает себя с правами администратора (запрос UAC на рабочем столе) → MemoryTimingsResult (`status`: `ok`, `pawnio_not_installed`, `unsupported_platform`, `elevation_cancelled`, `inconsistent`, `failed`) |
 | POST | `/api/update/install` | да | скачивает и проверяет обновление, отвечает `{ "status": "installing" }` и перезапускает агента через установщик; ошибки: `409 no_update`, `422 not_installable` / `not_verified`, `502 download_failed` / `hash_mismatch` / `size_mismatch` |
@@ -110,6 +111,13 @@ DeviceCheck.Agent.Cli.exe memory-timings --json      # MemoryTimingsResult
 DeviceCheck.Agent.Cli.exe memory-timings --dump      # сырые регистры UMC0 по всем P-state, для разбора новых платформ
 ```
 
+Аккумулятор:
+
+```powershell
+DeviceCheck.Agent.Cli.exe battery                    # ёмкость к паспортной, износ, циклы, заряд, статус
+DeviceCheck.Agent.Cli.exe battery --json             # BatteryHealthReport
+```
+
 Тест памяти:
 
 ```powershell
@@ -156,7 +164,7 @@ agent/
 │   ├── DeviceCheck.Agent.Collectors   сборщики: system, cpu, motherboard, memory, gpu, storage, display
 │   ├── DeviceCheck.Agent.Windows      реализации источников: WMI (с таймаутами), SMBIOS, CPUID и топология,
 │   │                                  DXGI/D3D12, QueryDisplayConfig + EDID, реестр и системные API
-│   ├── DeviceCheck.Agent.Monitoring   System Health Monitor: Core / Storage / Smart / Filesystems (см. ниже)
+│   ├── DeviceCheck.Agent.Monitoring   System Health Monitor: Core / Storage / Smart / Filesystems / Battery / Health (см. ниже)
 │   ├── DeviceCheck.Agent.Benchmarks   тест памяти: пропускная способность и задержка (SIMD-ядра .NET, без зависимостей от ОС)
 │   ├── DeviceCheck.Agent.Export       сериализация (snake_case, UTF-8 без BOM), очистка идентификаторов, валидатор
 │   ├── DeviceCheck.Agent.LocalApi     локальный HTTP API для сайта (Kestrel, только 127.0.0.1)
@@ -170,7 +178,7 @@ agent/
 
 Оркестратор запускает категории параллельно (по умолчанию до 3 одновременно), у каждой свой таймаут. Ошибка или зависание одного сборщика не мешает остальным: он получает статус `partial`, `failed` или `timeout`, а причина попадает в `diagnostics`. WMI-запросы тоже ограничены по времени.
 
-## System Health Monitor — накопители (этап 1: сбор данных)
+## System Health Monitor — накопители
 
 ```powershell
 DeviceCheck.Agent.Cli.exe storage                    # сводка в консоли
@@ -206,7 +214,7 @@ DeviceCheck.Agent.Cli.exe storage --quick            # только место �
 - `Win32_DiskDrive` не считается источником SMART.
 - У атрибутов ATA общепринятый смысл получают только те, что одинаковы у всех производителей: 4, 5, 9, 10, 12, 193, 194, 196–199. Значение помечается `detected`. Для остальных (износ SSD, объёмы записи 241/242, …) — raw, normalized и threshold без интерпретации, причина `vendor_specific`. Неизвестные id попадают в отчёт без названия.
 - NVMe `Percentage Used` — это доля израсходованного ресурса, а не остаток; может быть больше 100. Объёмы считаются по спецификации: Data Units × 512 000 байт. 128-битные счётчики, не помещающиеся в 64 бита, помечаются `value_out_of_range`, а не обрезаются.
-- Пороги температуры берутся только у производителя. Общие ориентировочные пороги и классификация здоровья (`health.status`) появятся на этапе 2 (Health Engine). Сейчас `status` = `unavailable` / `not_evaluated`, и отсутствие SMART никогда не превращается в плохой статус.
+- Пороги температуры в отчёте — только от производителя. Общие ориентиры использует лишь Health Engine (см. ниже), и предупреждение тогда помечается `generic_threshold`.
 - Идентификатор диска — хэш его UniqueId или серийного номера. Сам серийный номер в отчёт не попадает.
 - Модуль только читает данные: SMART-команды, меняющие состояние, самотесты, запись на диск, очистка и исправление ФС не используются.
 
@@ -216,6 +224,43 @@ DeviceCheck.Agent.Cli.exe storage --quick            # только место �
 - RAID-контроллеры скрывают физические диски.
 - Виртуальные диски SMART не имеют.
 - Температура от драйвера поддерживается не везде: на этой машине stornvme отвечает Win32 1117, и температура берётся из NVMe-лога.
+
+## Health Engine: оценка состояния и предупреждения
+
+`Monitoring/Health/HealthEngine.cs` — чистая функция без ввода-вывода: по собранным показателям выставляет статус устройства и список предупреждений (`storage_health.alerts`, `battery_health.alerts`). Каждое правило покрыто тестом.
+
+**Статус диска** (`devices[].health.status`): `healthy` / `good` / `warning` / `critical`. Он зависит только от состояния самого диска:
+
+| Признак | Предупреждение | Статус |
+|---|---|---|
+| NVMe Critical Warning: резерв ниже порога, надёжность снижена, только чтение | `smart_critical` | critical |
+| резерв NVMe ≤ порога производителя | `smart_critical` | critical |
+| ATA SMART PredictFailure, Windows: `unhealthy` | `smart_critical` | critical |
+| атрибут ATA ≤ порога производителя (pre-failure / old-age) | `smart_critical` / `smart_warning` | critical / warning |
+| переназначенные, ожидающие, нечитаемые сектора > 0; Windows: `warning` | `smart_warning` | warning |
+| ошибки носителя NVMe > 0 | `media_errors` | warning |
+| NVMe Percentage Used ≥ 100 / ≥ 90 / ≥ 50 | `ssd_wear` critical / warning / info | critical / warning / good |
+| ошибки CRC (кабель, порт) | `interface_errors` info | good |
+
+Если SMART недоступен (SATA без прав администратора), статус выставляется только по статусу Windows: confidence `approximate`, пометка `os_status_only`. Если не по чему судить — `unavailable` с причиной `no_health_data`, у виртуальных дисков `not_applicable`. Отсутствие SMART никогда не даёт плохого статуса. При быстром опросе (`--quick`) статус не выставляется (`not_evaluated`), а предупреждения о месте и температуре — да.
+
+**Температура** на статус не влияет, это условие работы: предупреждение `high_temperature` warning / critical по порогам производителя (WCTEMP / CCTEMP, `manufacturer_threshold`). Если порогов нет, используется общий ориентир (`generic_threshold`): HDD 55 / 60 °C, SSD 70 / 80 °C. Флаг температуры NVMe без превышения порогов даёт `nvme_temperature_flag`.
+
+**Свободное место** — только для локальных томов с буквой и объёмом от 1 ГиБ. Тома без физического диска (subst, облачные диски вроде Google Drive) не проверяются: их цифры повторяют другой том или квоту. Уровень срабатывает, только если ниже порога и доля, и объём. Поэтому большой диск с 8 % (45 ГБ) свободного места не считается критичным:
+
+| Уровень | Свободно | Предупреждение |
+|---|---|---|
+| emergency | < 5 % и < 10 ГиБ | `critical_disk_space` |
+| critical | < 10 % и < 25 ГиБ | `critical_disk_space` |
+| warning | ≤ 20 % и < 50 ГиБ, либо < 5 % при любом объёме | `low_disk_space` |
+
+Те же уровни задают цвет полос на дашборде (`web/lib/storage.ts`).
+
+**Аккумулятор** (`battery_health`). Данные читаются у драйвера батареи (`IOCTL_BATTERY_QUERY_INFORMATION` / `_STATUS`, как в `powercfg /batteryreport`) без прав администратора. WMI `BatteryStaticData` (паспортная ёмкость) без администратора отвечает ошибкой. Поля: паспортная и полная ёмкость (мВт·ч), `capacity_percent` = полная / паспортная, `wear_percent`, циклы (0 означает, что счётчика нет: `not_reported`), заряд, режим питания, мощность, напряжение. Серийный номер не читается. Статус: ≥ 90 % — healthy, ≥ 80 % — good, ≥ 50 % — warning (`battery_wear`), ниже — critical. Если батарея отдаёт ёмкость в условных единицах, мВт·ч не показываются (`relative_capacity_units`), а проценты считаются. На настольном ПК список пуст, ограничение `no_battery`.
+
+**Предупреждение** содержит только коды: `type`, `severity` (`info` / `warning` / `critical` / `emergency`), `reason`, `value` / `threshold` / `unit`, `device_id` / `volume_id`, `source`. Текст на нужном языке строят сайт и трей, поэтому отчёт не зависит от языка.
+
+**Уведомления в трее.** Через 2 минуты после запуска и затем раз в 30 минут агент проверяет накопители (тот же кэш, что у API) и аккумулятор. Всплывающее уведомление показывается только о том, что требует действия: всё уровня critical и emergency и warning о самом диске (`smart_warning`, `media_errors`, `ssd_wear`). Нехватка места и нагрев уровня warning, износ аккумулятора уровня warning остаются на дашборде: постоянные напоминания приучают их не замечать. Каждое предупреждение показывается один раз за сеанс и повторно только при ухудшении. Щелчок по уведомлению открывает вкладку «Здоровье». Отключение: `"health_notifications": false` или `--no-health-notifications`.
 
 ## Память: профиль, тайминги, тест пропускной способности
 
@@ -302,7 +347,7 @@ CPU: `MaxClockSpeed` из WMI — это номинальная (базовая)
 
 ## Тесты
 
-`dotnet test tests/DeviceCheck.Agent.Tests` — 338 тестов:
+`dotnet test tests/DeviceCheck.Agent.Tests` — 384 теста:
 - нормализация CPU: вендор, бренд, поколение, микроархитектура;
 - RAM: DDR3/DDR4/DDR5/LPDDR, MT/s ↔ МГц, слоты, распаянная память, ECC, каналы, смешанные модули, фолбэк SMBIOS → WMI;
 - несколько GPU, несколько дисков и мониторов, ошибки и таймауты WMI, зависшие сборщики, отмена;
@@ -321,7 +366,8 @@ CPU: `MaxClockSpeed` из WMI — это номинальная (базовая)
   - NVMe, SATA SSD, HDD, USB, виртуальный диск;
   - несколько разделов на одном диске, том на двух дисках, subst;
   - без прав администратора, отказ в доступе к NVMe, битые SMART-данные, недоступный WMI, зависший сборщик, быстрый режим;
-  - расчёт свободного места, JSON без серийных номеров, стабильные id.
+  - расчёт свободного места, JSON без серийных номеров, стабильные id;
+- Health Engine: статусы по NVMe Critical Warning, резерву, износу, атрибутам ATA, секторам, PredictFailure и статусу Windows; оценка без прав администратора; температура по порогам производителя и общим ориентирам; уровни свободного места (доля и объём); тома без диска и съёмные не проверяются; аккумулятор (износ, условные единицы, нет паспортной ёмкости, нет батареи, сбой источника); уведомления трея (что показывать, один раз, повтор при ухудшении); у каждого кода предупреждения, причины и статуса есть перевод на сайте и текст в трее;
 
 Сквозная проверка: настоящий API агента и сайт в headless Chrome (1366 и 375 px, RU и EN). Режим агента, 7 шагов, повторный скан — без ошибок в консоли, без непереведённых ключей, без горизонтального переполнения.
 

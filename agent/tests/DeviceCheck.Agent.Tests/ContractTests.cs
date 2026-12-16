@@ -144,6 +144,65 @@ public partial class ContractTests
         }
     }
 
+    private sealed class OneBattery(params Monitoring.Core.BatteryData[] b) : Monitoring.Core.IBatterySource
+    {
+        public IReadOnlyList<Monitoring.Core.BatteryData> Batteries() => b;
+    }
+
+    [Fact]
+    public async Task Every_health_code_is_translated_on_the_site()
+    {
+        var codes = new HashSet<string>();
+        void Walk(JsonNode? n)
+        {
+            if (n is JsonObject o)
+            {
+                if (o.ContainsKey("confidence"))
+                {
+                    if ((string?)o["reason"] is { } reason) codes.Add("reason." + reason);
+                }
+                // The health pages show notes only on the status (other notes are tooltips of raw values, not translated).
+                if (o["status"] is JsonObject st && (string?)st["note"] is { } note) codes.Add("note." + note);
+                foreach (var (k, v) in o) if (k is not ("diagnostics" or "attributes")) Walk(v);
+            }
+            else if (n is JsonArray a) foreach (var v in a) Walk(v);
+        }
+        void Add(string json)
+        {
+            var root = JsonNode.Parse(json)!;
+            Walk(root);
+            foreach (var l in root["limitations"]!.AsArray()) codes.Add("lim." + (string?)l!["code"]);
+        }
+
+        var denied = Fixtures.StorageMachines.Wmi()
+            .Throw("MSStorageDriver_ATAPISmartData", new Core.Sources.WmiException("q", "denied", null, "AccessDenied"))
+            .Throw("MSFT_StorageReliabilityCounter", new Core.Sources.WmiException("q", "denied", null, "AccessDenied"));
+        foreach (var (m, kind) in new[]
+        {
+            (Fixtures.StorageMachines.Monitor(), Monitoring.Core.SampleKind.Full),
+            (Fixtures.StorageMachines.Monitor(), Monitoring.Core.SampleKind.Quick),
+            (Fixtures.StorageMachines.Monitor(denied, platform: Fixtures.StorageMachines.Platform(elevated: false)), Monitoring.Core.SampleKind.Full),
+        })
+            Add(ReportJson.Serialize(await m.SampleAsync(kind)));
+
+        Monitoring.Core.BatteryData Bat(long? design, bool relative) =>
+            new("p", "BAT", "M", "li_ion", design, 50_000, 0, relative, 30_000, -5_000, 12_000, false, false, true);
+        foreach (var src in new[] { new OneBattery(), new OneBattery(Bat(60_000, false)), new OneBattery(Bat(null, false)), new OneBattery(Bat(100, true)) })
+            Add(ReportJson.Serialize(new Monitoring.Battery.BatteryHealthMonitor(src).Sample()));
+
+        foreach (var x in Monitoring.Health.HealthEngine.Statuses) codes.Add("hs." + x);
+        foreach (var x in Monitoring.Health.HealthEngine.Severities) codes.Add("alert.sev." + x);
+        foreach (var x in Monitoring.Health.HealthEngine.AlertReasons) codes.Add("alert.reason." + x);
+        foreach (var x in Monitoring.Health.HealthEngine.AlertTypes) { codes.Add("alert." + x); codes.Add("alert.rec." + x); }
+
+        foreach (var lang in new[] { "en", "ru" })
+        {
+            var dict = WebFile("web", "i18n", $"{lang}.ts");
+            var missing = codes.Where(c => !dict.Contains($"'{c}':")).Order().ToList();
+            Assert.True(missing.Count == 0, $"{lang}.ts is missing: {string.Join(", ", missing)}");
+        }
+    }
+
     [GeneratedRegex(@"export interface (\w+)(?:<[^>]*>)?\s*\{(.*?)\n\}", RegexOptions.Singleline)]
     private static partial Regex InterfaceRx();
 

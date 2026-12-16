@@ -4,6 +4,7 @@ using DeviceCheck.Agent.Core.Model;
 using DeviceCheck.Agent.Core.Sources;
 using DeviceCheck.Agent.Monitoring.Core;
 using DeviceCheck.Agent.Monitoring.Filesystems;
+using DeviceCheck.Agent.Monitoring.Health;
 
 namespace DeviceCheck.Agent.Monitoring.Storage;
 
@@ -11,11 +12,12 @@ public sealed class StorageMonitorOptions
 {
     public string AgentVersion { get; init; } = "0.0.0";
     public TimeSpan CollectorTimeout { get; init; } = TimeSpan.FromSeconds(20);
+    public HealthThresholds Thresholds { get; init; } = HealthThresholds.Default;
 }
 
 /// <summary>
-/// Storage part of the System Health Monitor (stage 1: collection only, no health classification yet).
-/// Inventory first, then each collector in order with its own timeout; a failing collector never stops the others.
+/// Storage part of the System Health Monitor. Inventory first, then each collector in order with its own timeout
+/// (a failing collector never stops the others), then the <see cref="HealthEngine"/> sets statuses and alerts.
 /// Strictly read-only: no SMART commands that change state, no self-tests, no writes.
 /// </summary>
 public sealed class StorageHealthMonitor(
@@ -58,6 +60,7 @@ public sealed class StorageHealthMonitor(
 
         if (kind == SampleKind.Full) Finish(report, disks);
         else MarkQuick(disks);
+        HealthEngine.Evaluate(report, smartSampled: kind == SampleKind.Full, options.Thresholds);
         report.CollectedAt = DateTimeOffset.UtcNow;
         report.Diagnostics.DurationMs = sw.ElapsedMilliseconds;
         return report;

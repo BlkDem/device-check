@@ -1,4 +1,5 @@
-import { AGENT_STEPS, agentInstallUpdate, agentLastMemoryBenchmark, agentReadMemoryTimings, agentReport, agentRunMemoryBenchmark, agentStatus, agentStorage, AgentError, forgetAgentLink, takeAgentLink, type AgentLink, type AgentUpdate } from '~/lib/agent'
+import { AGENT_STEPS, agentBattery, agentInstallUpdate, agentLastMemoryBenchmark, agentReadMemoryTimings, agentReport, agentRunMemoryBenchmark, agentStatus, agentStorage, AgentError, forgetAgentLink, takeAgentLink, type AgentLink, type AgentUpdate } from '~/lib/agent'
+import type { BatteryHealthReport } from '~/lib/battery'
 import type { MemoryBenchmarkReport } from '~/lib/benchmark'
 import { runBrowserScan, SCAN_STEPS, type StepStatus } from '~/lib/collectors'
 import type { StorageHealthReport } from '~/lib/storage'
@@ -29,6 +30,8 @@ export function useScan() {
   const steps = useState<Record<string, StepStatus>>('scanSteps', () => pending(SCAN_STEPS))
   const storage = useState<StorageHealthReport | null>('storageHealth', () => null)
   const storageStatus = useState<'idle' | 'loading' | 'done' | 'error'>('storageStatus', () => 'idle')
+  const battery = useState<BatteryHealthReport | null>('batteryHealth', () => null)
+  const dashTab = useState<string>('dashTab', () => 'cpu') // the dashboard's active tab (pages/index.vue)
   const memBench = useState<MemoryBenchmarkReport | null>('memBench', () => null)
   const memBenchStatus = useState<'idle' | 'running' | 'done' | 'error'>('memBenchStatus', () => 'idle')
   const timingsStatus = useState<string>('timingsStatus', () => 'idle')
@@ -116,6 +119,16 @@ export function useScan() {
     }
   }
 
+  /** Battery health: optional too; a failure only hides the battery card. */
+  async function loadBattery(conn: AgentConnection) {
+    if (!conn.features.includes('battery_health')) return
+    try {
+      battery.value = await agentBattery(conn.link)
+    } catch (e) {
+      console.warn('[device-check] battery health unavailable', e)
+    }
+  }
+
   async function scanWithAgent(conn: AgentConnection, fresh: boolean) {
     steps.value = Object.fromEntries(AGENT_STEPS.map((s) => [s, 'running' as StepStatus]))
     try {
@@ -128,6 +141,7 @@ export function useScan() {
       origin.value = 'scan'
       status.value = 'done'
       void loadStorage(conn)
+      void loadBattery(conn)
       void loadLastMemoryBenchmark(conn)
     } catch (e) {
       console.error('[device-check] agent scan failed', e)
@@ -161,6 +175,8 @@ export function useScan() {
   async function connectAgent() {
     const link = takeAgentLink()
     if (!link || agent.value) return
+    // The tab from the tray link (a health notification opens "health"); the dashboard shows it once connected.
+    if (link.tab) dashTab.value = link.tab
     try {
       const s = await agentStatus(link)
       agent.value = { link, version: s.agent_version, features: s.features ?? ['hardware'], update: s.update ?? null }
@@ -183,11 +199,12 @@ export function useScan() {
     report.value = r
     origin.value = 'saved'
     storage.value = null // a saved hardware report has no live storage data
+    battery.value = null
     memBench.value = null
     memBenchStatus.value = 'idle'
   }
 
-  return { report, origin, status, steps, stepIds, agent, agentLost, storage, storageStatus, memBench, memBenchStatus, runMemoryBenchmark,
+  return { report, origin, status, steps, stepIds, agent, agentLost, storage, storageStatus, battery, memBench, memBenchStatus, runMemoryBenchmark,
     updateStatus, updateError, installUpdate, refreshAgentStatus, timingsStatus, readMemoryTimings, scan, show, connectAgent }
 }
 

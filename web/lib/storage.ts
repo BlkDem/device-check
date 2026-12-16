@@ -8,7 +8,8 @@ export interface StorageHealthReport {
   storage_health: {
     devices: StorageDevice[]
     other_volumes: StorageVolume[]
-    alerts: unknown[]
+    /** Health Engine findings, most severe first (agent ≥ 0.7; empty before) */
+    alerts: HealthAlert[]
   }
   limitations: Limitation[]
 }
@@ -26,6 +27,7 @@ export interface StorageDevice {
   capacity_bytes: Field<number>
   is_system: Field<boolean>
   health: {
+    /** healthy | good | warning | critical (agent ≥ 0.7); unavailable: no_health_data, not_applicable, not_evaluated */
     status: Field<string>
     os_status: Field<string>
     operational_status: Field<string[]>
@@ -86,12 +88,43 @@ export interface StorageVolume {
   health_status: Field<string>
 }
 
-/** Free-space level for the fill bar. Default thresholds of the monitor spec (configurable later in the Health Engine). */
+/** Health Engine finding. Text is built on the site from type / reason / value (agent: Monitoring/Health/HealthEngine.cs). */
+export interface HealthAlert {
+  id: string
+  /** smart_critical | smart_warning | ssd_wear | media_errors | interface_errors | high_temperature | low_disk_space | critical_disk_space | battery_wear */
+  type: string
+  severity: AlertSeverity
+  reason: string
+  detected_at: string
+  source: string
+  device_id: string | null
+  volume_id: string | null
+  value: number | null
+  threshold: number | null
+  unit: 'celsius' | 'percent' | 'count' | null
+  status: 'active' | 'resolved' | 'acknowledged'
+}
+
+export type AlertSeverity = 'info' | 'warning' | 'critical' | 'emergency'
+
+const SEVERITY_ORDER: AlertSeverity[] = ['emergency', 'critical', 'warning', 'info']
+export const severityRank = (s: string) => {
+  const i = SEVERITY_ORDER.indexOf(s as AlertSeverity)
+  return i < 0 ? SEVERITY_ORDER.length : i
+}
+
+/**
+ * Free-space level for the fill bar: the same rule as the agent's Health Engine (HealthEngine.SpaceLevel).
+ * A level applies when both the share and the amount are below it, so a big disk with 8 % (45 GB) free is not critical.
+ */
 export type SpaceLevel = 'normal' | 'warning' | 'critical' | 'emergency'
 
-export function spaceLevel(freePercent: number): SpaceLevel {
-  if (freePercent < 5) return 'emergency'
-  if (freePercent < 10) return 'critical'
-  if (freePercent <= 20) return 'warning'
+const GIB = 1024 ** 3
+
+export function spaceLevel(freePercent: number, freeBytes: number): SpaceLevel {
+  if (freePercent < 5 && freeBytes < 10 * GIB) return 'emergency'
+  if (freePercent < 10 && freeBytes < 25 * GIB) return 'critical'
+  if (freePercent <= 20 && freeBytes < 50 * GIB) return 'warning'
+  if (freePercent < 5) return 'warning'
   return 'normal'
 }

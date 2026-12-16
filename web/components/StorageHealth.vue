@@ -3,7 +3,8 @@ import { formatBytes } from '~/lib/format'
 import { spaceLevel, type StorageDevice, type StorageHealthReport, type StorageVolume } from '~/lib/storage'
 import type { Field } from '~/lib/types'
 
-const props = defineProps<{ report: StorageHealthReport }>()
+/** `engine`: the agent has the Health Engine (≥ 0.7), so statuses are meaningful. */
+const props = defineProps<{ report: StorageHealthReport; engine?: boolean }>()
 const { t, locale } = useI18n()
 
 const num = (n: number) => n.toLocaleString(locale.value)
@@ -46,7 +47,15 @@ function metrics(d: StorageDevice): Metric[] {
 }
 
 const volumes = (v: StorageVolume[]) => v.filter((x) => has(x.total_bytes))
-const level = (v: StorageVolume) => (has(v.free_percent) ? spaceLevel(v.free_percent.value) : 'normal')
+/**
+ * Bar colour = the agent's free-space alert level. Volumes the agent does not check (no letter, under 1 GiB, removable,
+ * or a virtual / cloud drive without a disk) get a neutral bar instead of a false alarm.
+ */
+function level(v: StorageVolume, other = false) {
+  if (!has(v.free_percent) || !has(v.free_bytes)) return 'normal'
+  const checked = v.drive_type.value === 'fixed' && has(v.letter) && (v.total_bytes.value ?? 0) >= 1024 ** 3 && (!other || has(v.disk_numbers))
+  return checked ? spaceLevel(v.free_percent.value, v.free_bytes.value) : 'neutral'
+}
 const devices = computed(() => props.report.storage_health.devices)
 const warnings = (d: StorageDevice) => (has(d.smart.nvme?.critical_warning_flags) ? d.smart.nvme!.critical_warning_flags.value : [])
 </script>
@@ -64,8 +73,11 @@ const warnings = (d: StorageDevice) => (has(d.smart.nvme?.critical_warning_flags
             <span class="chip dim">{{ t('sh.disk') }} {{ d.disk_number.value }}</span>
           </div>
         </div>
-        <div class="iface mono" :title="d.smart.interface.source">
-          SMART: {{ has(d.smart.interface) ? t(`sh.iface.${d.smart.interface.value}`) : why(d.smart.interface) }}
+        <div class="side">
+          <HealthStatus v-if="engine" :field="d.health.status" />
+          <div class="iface mono" :title="d.smart.interface.source">
+            SMART: {{ has(d.smart.interface) ? t(`sh.iface.${d.smart.interface.value}`) : why(d.smart.interface) }}
+          </div>
         </div>
       </div>
 
@@ -113,7 +125,7 @@ const warnings = (d: StorageDevice) => (has(d.smart.nvme?.critical_warning_flags
     <div v-if="volumes(report.storage_health.other_volumes).length" class="card disk">
       <div class="model">{{ t('sh.other_volumes') }}</div>
       <div class="vols">
-        <div v-for="v in volumes(report.storage_health.other_volumes)" :key="v.id" class="vol" :class="level(v)">
+        <div v-for="v in volumes(report.storage_health.other_volumes)" :key="v.id" class="vol" :class="level(v, true)">
           <span class="vl mono">{{ v.letter.value ?? '—' }}</span>
           <span class="vn">{{ v.label.value ?? '' }} <span class="dim mono">{{ v.filesystem.value ?? '' }}</span></span>
           <span class="vt"><i :style="{ width: (v.used_percent.value ?? 0) + '%' }" /></span>
@@ -125,7 +137,7 @@ const warnings = (d: StorageDevice) => (has(d.smart.nvme?.critical_warning_flags
     <ul v-if="report.limitations.length" class="lims">
       <li v-for="l in report.limitations" :key="l.code"><span class="mono tag">{{ l.section }}</span><span>{{ t(`lim.${l.code}`) }}</span></li>
     </ul>
-    <p class="muted small">{{ t('sh.engine_note') }}</p>
+    <p class="muted small">{{ t(engine ? 'sh.engine_note2' : 'sh.engine_note') }}</p>
   </div>
 </template>
 
@@ -138,6 +150,7 @@ const warnings = (d: StorageDevice) => (has(d.smart.nvme?.critical_warning_flags
 .chip { padding: 2px 7px; box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--text-2); text-transform: uppercase; letter-spacing: .08em; }
 .chip.sys { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .chip.dim, .dim { color: var(--text-3); }
+.side { display: grid; gap: 6px; justify-items: end; }
 .iface { font-size: 11.5px; color: var(--text-2); letter-spacing: .06em; }
 .metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .metric { padding: 10px 12px; background: rgba(8, 12, 20, .6); box-shadow: inset 0 0 0 1px var(--border); min-width: 0; }
@@ -156,6 +169,7 @@ const warnings = (d: StorageDevice) => (has(d.smart.nvme?.critical_warning_flags
 .vn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vt { height: 8px; background: var(--border); position: relative; }
 .vt i { position: absolute; inset: 0 auto 0 0; background: var(--c-exact); }
+.vol.neutral .vt i { background: var(--text-3); }
 .vol.warning .vt i { background: var(--c-approximate); }
 .vol.critical .vt i, .vol.emergency .vt i { background: var(--danger); box-shadow: 0 0 6px var(--danger); }
 .vol.emergency .vf { color: var(--danger); }

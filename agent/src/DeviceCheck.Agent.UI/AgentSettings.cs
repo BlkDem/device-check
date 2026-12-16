@@ -5,7 +5,7 @@ namespace DeviceCheck.Agent.UI;
 
 /// <summary>
 /// Optional settings: DeviceCheck.Agent.json next to the EXE (portable, never written by the app) and command line.
-/// <code>{ "site_url": "https://…", "allowed_origins": ["https://…"], "port": 47615, "open_site_on_start": true, "check_updates": true }</code>
+/// <code>{ "site_url": "https://…", "allowed_origins": ["https://…"], "port": 47615, "open_site_on_start": true, "check_updates": true, "health_notifications": true }</code>
 /// </summary>
 internal sealed class AgentSettings
 {
@@ -16,6 +16,9 @@ internal sealed class AgentSettings
     public List<string> AllowedOrigins { get; set; } = [];
     public int Port { get; set; } = 47615;
     public bool OpenSiteOnStart { get; set; } = true;
+
+    /// <summary>Tray notifications about serious health alerts (failing drive, almost no space…). Off: "health_notifications": false or --no-health-notifications.</summary>
+    public bool HealthNotifications { get; set; } = true;
 
     /// <summary>Daily check of latest.json on the download server (the agent's only network request). Off: "check_updates": false or --no-update-check.</summary>
     public bool CheckUpdates { get; set; } = true;
@@ -67,6 +70,7 @@ internal sealed class AgentSettings
                 case "--port" when i + 1 < args.Count && int.TryParse(args[i + 1], out var p): s.Port = p; i++; break;
                 case "--no-open": s.OpenSiteOnStart = false; break;
                 case "--no-update-check": s.CheckUpdates = false; break;
+                case "--no-health-notifications": s.HealthNotifications = false; break;
                 case "--update": s.UpdateNow = true; s.OpenSiteOnStart = false; break;
             }
         }
@@ -104,11 +108,12 @@ internal sealed class AgentSettings
     }
 
     /// <summary>Embedded dashboard link (same origin as the API).</summary>
-    public static string LocalLink(string baseUrl, int port, string token) => $"{baseUrl}/#agent={port}&token={token}";
+    public static string LocalLink(string baseUrl, int port, string token, string? tab = null) =>
+        $"{baseUrl}/#agent={port}&token={token}" + (tab is null ? "" : $"&tab={tab}");
 
     /// <summary>Site link that hands the agent address and token to the page. The fragment is never sent to any server.</summary>
-    public string SiteLink(int port, string token) =>
-        new UriBuilder(SiteUrl) { Fragment = $"agent={port}&token={token}" }.Uri.AbsoluteUri;
+    public string SiteLink(int port, string token, string? tab = null) =>
+        new UriBuilder(SiteUrl) { Fragment = $"agent={port}&token={token}" + (tab is null ? "" : $"&tab={tab}") }.Uri.AbsoluteUri;
 
     internal static string Origin(Uri u) => u.GetLeftPart(UriPartial.Authority);
 }

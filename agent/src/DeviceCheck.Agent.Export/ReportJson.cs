@@ -44,6 +44,17 @@ public static class ReportJson
         return node.ToJsonString(indented ? Options : CompactOptions);
     }
 
+    /// <summary>BatteryHealthReport → JSON, sanitized like the other reports (the serial is never exported).</summary>
+    public static string Serialize(Monitoring.Core.BatteryHealthReport report, bool indented = true)
+    {
+        var node = JsonSerializer.SerializeToNode(report, indented ? Options : CompactOptions)!;
+        ReportSanitizer.Sanitize(node);
+        return node.ToJsonString(indented ? Options : CompactOptions);
+    }
+
+    public static Monitoring.Core.BatteryHealthReport? DeserializeBatteryHealth(string json) =>
+        JsonSerializer.Deserialize<Monitoring.Core.BatteryHealthReport>(json, Options);
+
     public static Monitoring.Core.StorageHealthReport? DeserializeStorageHealth(string json) =>
         JsonSerializer.Deserialize<Monitoring.Core.StorageHealthReport>(json, Options);
 

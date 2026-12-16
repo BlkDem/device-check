@@ -17,6 +17,7 @@ internal static class Program
 
         Usage: DeviceCheck.Agent.Cli [options]
                DeviceCheck.Agent.Cli storage [--json] [--out <file|dir>] [--quick]   storage health (storage --help)
+               DeviceCheck.Agent.Cli battery [--json]                                battery wear and state
                DeviceCheck.Agent.Cli memory-bench [--json] [--out <file|dir>]        memory bandwidth / latency (memory-bench --help)
                DeviceCheck.Agent.Cli memory-timings [--json]                         current timings, as administrator (memory-timings --help)
           --out <file|dir>   Save the HardwareReport JSON (a directory gets device-check-report-YYYY-MM-DD-HH-mm.json)
@@ -31,6 +32,7 @@ internal static class Program
     {
         Console.OutputEncoding = new UTF8Encoding(false);
         if (args is ["storage", ..]) return await StorageCommand.RunAsync(args[1..]);
+        if (args is ["battery", ..]) return BatteryCommand.Run(args[1..]);
         if (args is ["memory-bench", ..]) return await MemoryBenchCommand.RunAsync(args[1..]);
         if (args is ["memory-timings", ..]) return MemoryTimingsCommand.Run(args[1..]);
         string? outPath = null;
