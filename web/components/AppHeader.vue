@@ -1,13 +1,16 @@
 <script setup lang="ts">
 const { t, locale } = useI18n()
+const route = useRoute()
 const toggle = () => (locale.value = locale.value === 'ru' ? 'en' : 'ru')
 const links = [
   { to: '/', key: 'nav.dashboard' },
-  { to: '/gpu-test', key: 'nav.gpu_test' },
-  { to: '/cpu-test', key: 'nav.cpu_test' },
+  { to: '/tests', key: 'nav.tests' },
   { to: '/agent', key: 'nav.agent' },
   { to: '/about', key: 'nav.about' },
 ]
+/** "Tests" stays lit on every test page. */
+const testPages = ['/tests', '/gpu-test', '/cpu-test', '/disk-test']
+const inTests = computed(() => testPages.includes(route.path.replace(/\/$/, '') || '/'))
 </script>
 
 <template>
@@ -22,7 +25,7 @@ const links = [
         <span class="word">Device<b>Check</b></span>
       </NuxtLink>
       <nav>
-        <NuxtLink v-for="(l, i) in links" :key="l.to" :to="l.to" class="nl"><span class="ix" aria-hidden="true">0{{ i + 1 }}</span>{{ t(l.key) }}</NuxtLink>
+        <NuxtLink v-for="(l, i) in links" :key="l.to" :to="l.to" class="nl" :class="{ 'router-link-exact-active': l.to === '/tests' && inTests }"><span class="ix" aria-hidden="true">0{{ i + 1 }}</span>{{ t(l.key) }}</NuxtLink>
       </nav>
       <button class="btn lang" @click="toggle"><HwIcon name="globe" :size="15" />{{ t('lang.switch') }}</button>
     </div>

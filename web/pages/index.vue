@@ -192,6 +192,7 @@ onBeforeUnmount(() => removeEventListener('hashchange', fromHash))
           <h3>{{ t('section.volumes') }}</h3>
           <p v-if="!report.volumes.length" class="notice"><HwIcon name="info" :size="16" />{{ t('notice.volumes') }}</p>
           <VolumeTable v-else :volumes="report.volumes" />
+          <NuxtLink to="/disk-test" class="test-link"><HwIcon name="storage" :size="18" /><span><strong>{{ t('dt.h1') }}</strong><span class="dim">{{ t('dash.disk_test') }}</span></span><span class="mono go">{{ t('tst.open') }} →</span></NuxtLink>
         </SectionCard>
 
         <SectionCard v-if="current === 'health' && agent" id="health" icon="heart" :title="t('section.health')" :subtitle="t(engine ? 'health.subtitle2' : 'health.subtitle')">

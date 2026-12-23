@@ -14,7 +14,7 @@ export default defineNuxtConfig({
   typescript: { strict: true },
   // Production is a static site (nuxt generate → nginx). Every page is prerendered; scans run in the browser.
   nitro: {
-    prerender: { crawlLinks: true, routes: ['/', '/gpu-test', '/cpu-test', '/agent', '/about', '/limitations', '/privacy'], failOnError: true },
+    prerender: { crawlLinks: true, routes: ['/', '/tests', '/gpu-test', '/cpu-test', '/disk-test', '/agent', '/about', '/limitations', '/privacy'], failOnError: true },
   },
   // Payload stays inlined in each page: separate _payload.json files are not needed for a site this small, and
   // payload caching of "/" fails with unstorage ≥ 1.16 ("Invalid key") under Nuxt 3.13.

@@ -68,6 +68,9 @@ public sealed class LocalApiOptions
     /// <summary>CPU benchmark / stress test. Null = endpoints disabled.</summary>
     public ICpuTestEndpoint? CpuTest { get; init; }
 
+    /// <summary>Drive speed / sustained write test. Null = endpoints disabled.</summary>
+    public IDiskTestEndpoint? DiskTest { get; init; }
+
     /// <summary>Dashboard served by the agent itself at "/" (same origin as the API: no browser local-network prompt).</summary>
     public IStaticSite? Site { get; init; }
 }
@@ -83,6 +86,18 @@ public interface ICpuTestEndpoint
     string? Stop();
     /// <summary>The rendered picture (PNG), or null.</summary>
     byte[]? Png();
+}
+
+/// <summary>Drive test operations behind /api/disk/test (parameters in the query string).</summary>
+public interface IDiskTestEndpoint
+{
+    /// <summary>
+    /// Starts a test: JSON of its state, or an error code (already_running, bad_mode, bad_volume, bad_size,
+    /// volume_not_ready, unsupported_volume, not_enough_space, volume_not_writable).
+    /// </summary>
+    Task<(string? Json, string? Error)> StartAsync(string? volume, string? mode, string? sizeMb, string? totalGb, CancellationToken ct);
+    string? Status(int since);
+    string? Stop();
 }
 
 /// <summary>
@@ -228,7 +243,8 @@ public sealed class LocalApiServer : IAsyncDisposable
                 await Json(res, new { _options.AgentVersion, SchemaVersion = SchemaInfo.Version, ApiVersion });
                 return;
             case "/api/status" or "/api/version" or "/api/scan" or "/api/report" or "/api/storage" or "/api/battery" or "/api/memory/benchmark" or "/api/update/install" or "/api/memory/timings"
-                or "/api/sensors" or "/api/sensors/cpu" or "/api/cpu/test" or "/api/cpu/test/stop" or "/api/cpu/test/image":
+                or "/api/sensors" or "/api/sensors/cpu" or "/api/cpu/test" or "/api/cpu/test/stop" or "/api/cpu/test/image"
+                or "/api/disk/test" or "/api/disk/test/stop":
             case var p when p.StartsWith("/api/report/", StringComparison.Ordinal):
                 break;
             default:
@@ -361,6 +377,37 @@ public sealed class LocalApiServer : IAsyncDisposable
             res.ContentLength = png.Length;
             await res.Body.WriteAsync(png);
         }
+        else if (path == "/api/disk/test" && (get || post))
+        {
+            if (_options.DiskTest is not { } test) { await Error(res, 404, "not_available"); return; }
+            string? json;
+            if (post)
+            {
+                string? error;
+                (json, error) = await test.StartAsync(req.Query["volume"].FirstOrDefault(), req.Query["mode"].FirstOrDefault(),
+                    req.Query["size_mb"].FirstOrDefault(), req.Query["total_gb"].FirstOrDefault(), _lifetime.Token);
+                if (json is null)
+                {
+                    await Error(res, error == "already_running" ? 409 : error is "bad_mode" or "bad_volume" or "bad_size" ? 400 : 422, error ?? "bad_request");
+                    return;
+                }
+            }
+            else
+            {
+                json = test.Status(int.TryParse(req.Query["since"].FirstOrDefault(), out var n) && n > 0 ? n : 0);
+                if (json is null) { await Error(res, 404, "no_test"); return; }
+            }
+            res.ContentType = "application/json; charset=utf-8";
+            await res.WriteAsync(json, Encoding.UTF8);
+        }
+        else if (path == "/api/disk/test/stop" && post)
+        {
+            if (_options.DiskTest is not { } test) { await Error(res, 404, "not_available"); return; }
+            var json = test.Stop();
+            if (json is null) { await Error(res, 404, "no_test"); return; }
+            res.ContentType = "application/json; charset=utf-8";
+            await res.WriteAsync(json, Encoding.UTF8);
+        }
         else if (path == "/api/update/install" && post)
         {
             if (_options.InstallUpdate is null) { await Error(res, 404, "not_available"); return; }
@@ -380,8 +427,8 @@ public sealed class LocalApiServer : IAsyncDisposable
         {
             res.Headers.Allow = path switch
             {
-                "/api/scan" or "/api/update/install" or "/api/memory/timings" or "/api/sensors/cpu" or "/api/cpu/test/stop" => "POST",
-                "/api/memory/benchmark" or "/api/cpu/test" => "GET, POST",
+                "/api/scan" or "/api/update/install" or "/api/memory/timings" or "/api/sensors/cpu" or "/api/cpu/test/stop" or "/api/disk/test/stop" => "POST",
+                "/api/memory/benchmark" or "/api/cpu/test" or "/api/disk/test" => "GET, POST",
                 _ => "GET",
             };
             await Error(res, 405, "method_not_allowed");
@@ -438,6 +485,7 @@ public sealed class LocalApiServer : IAsyncDisposable
         if (_options.Sensors is not null) f.Add("sensors");
         if (_options.EnableCpuSensors is not null) f.Add("cpu_sensors");
         if (_options.CpuTest is not null) f.Add("cpu_test");
+        if (_options.DiskTest is not null) f.Add("disk_test");
         return [.. f];
     }
 

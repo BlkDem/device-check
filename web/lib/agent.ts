@@ -1,6 +1,7 @@
 import type { BatteryHealthReport } from './battery'
 import type { MemoryBenchmarkReport } from './benchmark'
 import type { CpuLoad, CpuMode, CpuTestReport } from './cputest'
+import type { DiskMode, DiskTestReport } from './disktest'
 import type { SensorsSnapshot } from './sensors'
 import type { StorageHealthReport } from './storage'
 import type { HardwareReport, MemoryTimingsResult } from './types'
@@ -23,7 +24,7 @@ export interface AgentStatus {
   last_scan: { id: string; created_at: string } | null
   /**
    * 'hardware', 'storage_health' (agent ≥ 0.2), 'memory_benchmark' (agent ≥ 0.4), 'update' (agent ≥ 0.5), 'memory_timings' (0.6),
-   * 'battery_health' (0.7), 'sensors', 'cpu_sensors', 'cpu_test' (0.8)
+   * 'battery_health' (0.7), 'sensors', 'cpu_sensors', 'cpu_test' (0.8), 'disk_test' (0.9)
    */
   features?: string[]
   /** Agent ≥ 0.5: newer release found by the agent's daily check; null when up to date */
@@ -178,3 +179,18 @@ export const agentStopCpuTest = (link: AgentLink) => call<CpuTestReport>(link, '
 export async function agentCpuTestImage(link: AgentLink): Promise<Blob> {
   return (await request(link, '/api/cpu/test/image', 'GET', 15_000)).blob()
 }
+
+/**
+ * Starts a drive test on a volume ("C"). Errors: already_running (409); bad_mode / bad_volume / bad_size (400);
+ * volume_not_ready, unsupported_volume, not_enough_space, volume_not_writable (422).
+ */
+export function agentStartDiskTest(link: AgentLink, volume: string, mode: DiskMode, sizeMb?: number, totalGb?: number) {
+  const q = new URLSearchParams({ volume, mode })
+  if (mode === 'speed' && sizeMb) q.set('size_mb', String(sizeMb))
+  if (mode === 'sustained' && totalGb) q.set('total_gb', String(totalGb))
+  return call<DiskTestReport>(link, `/api/disk/test?${q}`, 'POST', 60_000)
+}
+
+export const agentDiskTest = (link: AgentLink, since = 0) => call<DiskTestReport>(link, `/api/disk/test?since=${since}`, 'GET', 10_000)
+
+export const agentStopDiskTest = (link: AgentLink) => call<DiskTestReport>(link, '/api/disk/test/stop', 'POST', 10_000)

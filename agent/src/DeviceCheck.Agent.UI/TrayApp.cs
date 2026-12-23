@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using DeviceCheck.Agent.Benchmarks;
 using DeviceCheck.Agent.Benchmarks.Cpu;
+using DeviceCheck.Agent.Benchmarks.Disk;
 using DeviceCheck.Agent.Collectors;
 using DeviceCheck.Agent.Core.Collection;
 using DeviceCheck.Agent.Core.Model;
@@ -37,10 +38,11 @@ internal sealed class TrayApp : ApplicationContext
     private readonly CpuPowerService _cpuPower;
     private readonly SensorHub _sensorHub;
     private readonly CpuTestService _cpuTest;
+    private readonly DiskTestService _diskTest;
     private readonly IStaticSite? _site = LoadSite();
     private readonly NotifyIcon _icon;
     private readonly ContextMenuStrip _menu = new();
-    private readonly ToolStripMenuItem _status, _summary, _update, _open, _rescan, _save, _copy, _stopTest;
+    private readonly ToolStripMenuItem _status, _summary, _update, _open, _rescan, _save, _copy, _stopTest, _stopDiskTest;
     private readonly UpdateService? _updates;
     private readonly HttpClient? _http;
     private readonly Action _releaseInstance;
@@ -77,6 +79,16 @@ internal sealed class TrayApp : ApplicationContext
         _sensorHub = new SensorHub(() => new CpuSensorSource(), () => new GpuSensorSource(), _cpuPower);
         _cpuTest = new CpuTestService(o => new CpuTest(o, new WindowsCpuTopology()), _sensorHub.Sample, version, () => _scans.Latest?.Cpu.Model.Value);
         _cpuTest.RunningChanged += running => Ui(() => OnCpuTest(running));
+        var devices = new StorageDeviceSource();
+        _diskTest = new DiskTestService(
+            async ct => (await _storage.GetAsync(ct).ConfigureAwait(false)).Report,
+            VolumeDisks.DiskNumbers,
+            disk => DiskInstance(wmi, disk) is { } id ? PcieLinkReader.ForDiskInstance(id) : null,
+            disk => devices.DeviceTemperature(disk)?.CurrentCelsius,
+            version);
+        _diskTest.RunningChanged += running => Ui(() => OnDiskTest(running));
+        // Test files of a test that ended with Windows itself (power loss): a normal agent crash leaves none.
+        _ = Task.Run(DiskTestFolders.CleanLeftovers);
         _scans.Progress += p => Ui(() => OnProgress(p));
         _scans.Completed += r => Ui(() => OnCompleted(r));
 
@@ -89,8 +101,9 @@ internal sealed class TrayApp : ApplicationContext
         _save = new ToolStripMenuItem(Strings.SaveJson, null, async (_, _) => await SaveJsonAsync()) { Enabled = false };
         _copy = new ToolStripMenuItem(Strings.CopyJson, null, (_, _) => CopyJson()) { Enabled = false };
         _stopTest = new ToolStripMenuItem(Strings.StopCpuTest, null, (_, _) => _cpuTest.StopFromTray()) { Visible = false, Font = new Font(_menu.Font, FontStyle.Bold) };
+        _stopDiskTest = new ToolStripMenuItem(Strings.StopDiskTest, null, (_, _) => _diskTest.StopFromTray()) { Visible = false, Font = new Font(_menu.Font, FontStyle.Bold) };
         var exit = new ToolStripMenuItem(Strings.Exit, null, async (_, _) => await ExitAsync());
-        _menu.Items.AddRange([title, _status, _summary, _update, _stopTest, new ToolStripSeparator(), _open, _rescan, new ToolStripSeparator(), _save, _copy, new ToolStripSeparator(), exit]);
+        _menu.Items.AddRange([title, _status, _summary, _update, _stopTest, _stopDiskTest, new ToolStripSeparator(), _open, _rescan, new ToolStripSeparator(), _save, _copy, new ToolStripSeparator(), exit]);
 
         _icon = new NotifyIcon
         {
@@ -137,6 +150,7 @@ internal sealed class TrayApp : ApplicationContext
                 Sensors = () => ReportJson.Serialize(_sensorHub.Sample(), indented: false),
                 EnableCpuSensors = _cpuPower.StartAsync,
                 CpuTest = _cpuTest,
+                DiskTest = _diskTest,
                 Site = _site,
             });
         }
@@ -379,10 +393,29 @@ internal sealed class TrayApp : ApplicationContext
         _icon.Text = Clip(running ? $"Device Check Agent — {Strings.CpuTestRunning}" : $"Device Check Agent — {_status.Text}");
     }
 
-    /// <summary>Stops a running CPU test and the CPU sensor helper: nothing keeps loading the PC after Exit.</summary>
+    private void OnDiskTest(bool running)
+    {
+        if (_exiting) return;
+        _stopDiskTest.Visible = running;
+        _icon.Text = Clip(running ? $"Device Check Agent — {Strings.DiskTestRunning}" : $"Device Check Agent — {_status.Text}");
+    }
+
+    /// <summary>Device instance id of a disk (Win32_DiskDrive.PNPDeviceID), for its PCIe link.</summary>
+    private static string? DiskInstance(WmiClient wmi, int disk)
+    {
+        try
+        {
+            var rows = wmi.QueryAsync(DiskInventory.Cimv2, $"SELECT PNPDeviceID FROM Win32_DiskDrive WHERE Index = {disk}", CancellationToken.None).GetAwaiter().GetResult();
+            return rows.FirstOrDefault()?.Str("PNPDeviceID");
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>Stops running tests and the CPU sensor helper: nothing keeps loading the PC after Exit.</summary>
     private void StopTests()
     {
         _cpuTest.Dispose();
+        _diskTest.Dispose();
         _cpuPower.Stop();
     }
 

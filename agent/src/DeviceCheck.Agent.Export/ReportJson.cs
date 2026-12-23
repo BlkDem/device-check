@@ -73,6 +73,13 @@ public static class ReportJson
         return Path.GetFullPath(path);
     }
 
+    /// <summary>DiskTestReport → JSON (state while running, or the result).</summary>
+    public static string Serialize(Benchmarks.Disk.DiskTestReport report, bool indented = true) =>
+        JsonSerializer.Serialize(report, indented ? Options : CompactOptions);
+
+    public static Benchmarks.Disk.DiskTestReport? DeserializeDiskTest(string json) =>
+        JsonSerializer.Deserialize<Benchmarks.Disk.DiskTestReport>(json, Options);
+
     /// <summary>CpuTestReport → JSON (state while running, or the result).</summary>
     public static string Serialize(Benchmarks.Cpu.CpuTestReport report, bool indented = true) =>
         JsonSerializer.Serialize(report, indented ? Options : CompactOptions);

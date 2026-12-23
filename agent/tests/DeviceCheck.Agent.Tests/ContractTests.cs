@@ -233,6 +233,28 @@ public partial class ContractTests
         }
     }
 
+    [Fact]
+    public void Every_disk_test_code_is_translated_on_the_site()
+    {
+        var codes = new HashSet<string>();
+        foreach (var x in Benchmarks.Disk.DiskTestModes.All) codes.Add("disk.mode." + x);
+        foreach (var x in Benchmarks.Disk.DiskTestStates.All) codes.Add("disk.state." + x);
+        foreach (var x in Benchmarks.Disk.DiskTestPhases.All) codes.Add("disk.phase." + x);
+        foreach (var x in Benchmarks.Disk.DiskTestStopReasons.All) codes.Add("disk.stop." + x);
+        foreach (var t in Benchmarks.Disk.DiskSpeedTests.All) codes.Add("disk.test." + t.Id);
+        foreach (var x in Benchmarks.Disk.DiskSpeedTests.Ops) codes.Add("disk.op." + x);
+        foreach (var x in new[] { "already_running", "bad_mode", "bad_volume", "bad_size", "volume_not_ready", "unsupported_volume", "not_enough_space", "volume_not_writable", "disk_full" })
+            codes.Add("disk.err." + x);
+        foreach (var x in new[] { "disk_background_io", "ssd_low_free_space", "volume_spans_disks" }) codes.Add("lim." + x);
+
+        foreach (var lang in new[] { "en", "ru" })
+        {
+            var dict = WebFile("web", "i18n", $"{lang}.ts");
+            var missing = codes.Where(c => !dict.Contains($"'{c}':")).Order().ToList();
+            Assert.True(missing.Count == 0, $"{lang}.ts is missing: {string.Join(", ", missing)}");
+        }
+    }
+
     private static void AddFieldCodes(HashSet<string> codes, string json)
     {
         void Walk(JsonNode? n)

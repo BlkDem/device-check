@@ -22,6 +22,7 @@ internal static class Program
                DeviceCheck.Agent.Cli memory-timings [--json]                         current timings, as administrator (memory-timings --help)
                DeviceCheck.Agent.Cli sensors [--json] [--watch]                      live CPU / GPU load, clocks, temperature
                DeviceCheck.Agent.Cli cpu-test [--stress] [--load …] [--seconds n]     CPU benchmark / stress test (cpu-test --help)
+               DeviceCheck.Agent.Cli disk-test --volume C [--sustained GB]            drive speed / sustained write (disk-test --help)
           --out <file|dir>   Save the HardwareReport JSON (a directory gets device-check-report-YYYY-MM-DD-HH-mm.json)
           --json             Print the JSON to stdout instead of the summary
           --compact          Compact JSON (with --json/--out)
@@ -39,6 +40,7 @@ internal static class Program
         if (args is ["memory-timings", ..]) return MemoryTimingsCommand.Run(args[1..]);
         if (args is ["sensors", ..]) return SensorsCommand.Run(args[1..]);
         if (args is ["cpu-test", ..]) return await CpuTestCommand.RunAsync(args[1..]);
+        if (args is ["disk-test", ..]) return await DiskTestCommand.RunAsync(args[1..]);
         string? outPath = null;
         bool json = false, compact = false, quiet = false;
         int timeoutSec = 20;

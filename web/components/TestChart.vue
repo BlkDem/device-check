@@ -12,11 +12,19 @@ export interface ChartSeries {
   max?: number
 }
 
-const props = defineProps<{ x: number[]; series: ChartSeries[]; span?: number | null }>()
+const props = defineProps<{
+  x: number[]
+  series: ChartSeries[]
+  span?: number | null
+  /** Axis labels: time (m:ss, default) or another unit (e.g. GB written). */
+  xLabel?: (v: number) => string
+  /** Tick step for a non-time axis. */
+  xStep?: number
+}>()
 const { locale } = useI18n()
 
 const W = 600, H = 150
-const xmax = computed(() => Math.max(props.span ?? 0, props.x[props.x.length - 1] ?? 0, 10))
+const xmax = computed(() => Math.max(props.span ?? 0, props.x[props.x.length - 1] ?? 0, props.xLabel ? 0.001 : 10))
 
 function range(s: ChartSeries): [number, number] {
   const v = s.values.filter((x): x is number => typeof x === 'number')
@@ -44,12 +52,12 @@ const paths = computed(() => props.series.map((s) => {
 
 const fmt = (v: number, digits = 0) => v.toLocaleString(locale.value, { maximumFractionDigits: digits, minimumFractionDigits: digits })
 const ticks = computed(() => {
-  const step = xmax.value > 1200 ? 300 : xmax.value > 300 ? 60 : xmax.value > 90 ? 30 : 10
+  const step = props.xStep ?? (xmax.value > 1200 ? 300 : xmax.value > 300 ? 60 : xmax.value > 90 ? 30 : 10)
   const out: number[] = []
   for (let t = step; t < xmax.value; t += step) out.push(t)
   return out
 })
-const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`
+const clock = (t: number) => (props.xLabel ? props.xLabel(t) : `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`)
 </script>
 
 <template>
@@ -63,7 +71,7 @@ const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60))
       <line x1="0" :x2="W" :y1="H / 2" :y2="H / 2" class="grid" />
       <path v-for="p in paths" :key="p.s.key" :d="p.d" :stroke="p.s.color" class="line" />
     </svg>
-    <div class="axis mono"><span>0:00</span><span v-for="t in ticks" :key="t" :style="{ left: `${(t / xmax) * 100}%` }">{{ clock(t) }}</span></div>
+    <div class="axis mono"><span>{{ clock(0) }}</span><span v-for="t in ticks" :key="t" :style="{ left: `${(t / xmax) * 100}%` }">{{ clock(t) }}</span></div>
   </div>
 </template>
 
