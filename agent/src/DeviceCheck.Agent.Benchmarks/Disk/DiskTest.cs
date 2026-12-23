@@ -28,8 +28,9 @@ public sealed class DiskTestOptions
 /// <summary>
 /// Drive test on a file of its own: never the raw disk, never anything else on the volume. The files are unbuffered
 /// (the drive, not RAM, is measured), opened for overlapped I/O, and deleted by Windows when their handles close.
-/// Each request in flight has a thread of its own doing positional I/O and waiting in the kernel (the DiskSpd model):
-/// the .NET async path would add tens of microseconds per request to the latency-bound queue-depth-1 results.
+/// Each request in flight has a thread of its own doing positional ReadFile / WriteFile with a reused OVERLAPPED and
+/// event and waiting in the kernel (the DiskSpd model): the .NET async path would add tens of microseconds per request
+/// to the latency-bound queue-depth-1 results, and RandomAccess's synchronous calls about ten.
 /// <list type="bullet">
 /// <item>Speed: the test file is written in full first (reading unwritten blocks of an SSD measures nothing), then
 /// SEQ1M Q8T1, SEQ1M Q1T1, RND4K Q32T1 and RND4K Q1T1 read and write, each 0.5 s warm-up + 5 s measured, with Q
@@ -174,13 +175,14 @@ public sealed class DiskTest
         long prepared = 0;
         SetPhase(DiskTestPhases.Prepare, 0, 0.1, () => prepared / (double)size);
         using (var buf = new AlignedBuffer(GrowBlock))
+        using (var io = new OverlappedIo(file))
         {
             pattern.Random(GrowBlock / 2).CopyTo(buf.GetSpan());
             pattern.Random(GrowBlock / 2).CopyTo(buf.GetSpan()[(GrowBlock / 2)..]);
             for (long off = 0; off < size; off += GrowBlock)
             {
                 ct.ThrowIfCancellationRequested();
-                RandomAccess.Write(file, buf.GetSpan(), off);
+                io.Write(buf.GetSpan(), off);
                 prepared = off + GrowBlock;
                 Interlocked.Add(ref _phaseBytes, GrowBlock);
             }
@@ -224,6 +226,7 @@ public sealed class DiskTest
             try
             {
                 using var buf = new AlignedBuffer(test.BlockBytes);
+                using var io = new OverlappedIo(file);
                 var span = buf.GetSpan();
                 if (write) pattern.Random(test.BlockBytes).CopyTo(span);
                 var rnd = new Random(HashCode.Combine(test.Id, op, lane));
@@ -233,8 +236,8 @@ public sealed class DiskTest
                     long t0 = Stopwatch.GetTimestamp();
                     if (t0 >= end) break;
                     long block = test.Sequential ? (Interlocked.Increment(ref next) - 1) % blocks : rnd.NextInt64(blocks);
-                    if (write) RandomAccess.Write(file, span, block * test.BlockBytes);
-                    else RandomAccess.Read(file, span, block * test.BlockBytes);
+                    if (write) io.Write(span, block * test.BlockBytes);
+                    else io.Read(span, block * test.BlockBytes);
                     long t1 = Stopwatch.GetTimestamp();
                     Interlocked.Add(ref _phaseBytes, test.BlockBytes);
                     if (t0 < from) continue; // warm-up
@@ -283,12 +286,13 @@ public sealed class DiskTest
                     long fileBytes = Math.Min(_o.ChunkFileBytes, total - written);
                     var h = UnbufferedFile.Create(NewPath());
                     files.Add((h, fileBytes));
+                    using var io = new OverlappedIo(h);
                     for (long off = 0; off < fileBytes; off += GrowBlock)
                     {
                         ct.ThrowIfCancellationRequested();
                         int len = (int)Math.Min(GrowBlock, fileBytes - off);
                         for (int b = 0; b < len / DataPattern.Block; b++) pattern.Fill(block + b, buf.GetSpan().Slice(b * DataPattern.Block, DataPattern.Block));
-                        RandomAccess.Write(h, buf.GetSpan()[..len], off);
+                        io.Write(buf.GetSpan()[..len], off);
                         block += len / DataPattern.Block;
                         written += len;
                         Interlocked.Add(ref _phaseBytes, len);
@@ -317,12 +321,13 @@ public sealed class DiskTest
                     try
                     {
                         using var buf = new AlignedBuffer(DataPattern.Block);
+                        using var io = new OverlappedIo(h);
                         var span = buf.GetSpan();
                         while (!ct.IsCancellationRequested)
                         {
                             long b = Interlocked.Increment(ref next) - 1;
                             if (b >= blocks) break;
-                            int n = RandomAccess.Read(h, span, b * DataPattern.Block);
+                            int n = io.Read(span, b * DataPattern.Block);
                             if (n != DataPattern.Block || !pattern.Verify(baseBlock + b, span)) Interlocked.Increment(ref errors);
                             Interlocked.Add(ref verified, DataPattern.Block);
                             Interlocked.Add(ref _phaseBytes, DataPattern.Block);
