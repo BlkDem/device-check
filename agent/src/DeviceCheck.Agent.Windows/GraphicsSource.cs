@@ -46,9 +46,37 @@ public sealed unsafe class GraphicsSource : IGraphicsSource
 
     public IReadOnlyList<GraphicsAdapterInfo> GetAdapters()
     {
+        var list = new List<GraphicsAdapterInfo>();
+        Enumerate((adapter, d) =>
+        {
+            string desc = new string(d.Description).TrimEnd('\0').Trim();
+            bool software = (d.Flags & 2) != 0;
+            bool remote = (d.Flags & 1) != 0;
+            var (uma, fl) = software ? (null, null) : QueryD3D12(adapter);
+            list.Add(new GraphicsAdapterInfo(desc, d.VendorId, d.DeviceId, d.SubSysId, d.Revision,
+                d.DedicatedVideoMemory, d.DedicatedSystemMemory, d.SharedSystemMemory, software, remote, uma, fl));
+        });
+        return list;
+    }
+
+    /// <summary>Hardware adapters with their LUIDs (the key of the WDDM thunks and GPU counters); no D3D12 device is created.</summary>
+    public static IReadOnlyList<(string Description, uint VendorId, ulong Luid)> HardwareAdapters()
+    {
+        var list = new List<(string, uint, ulong)>();
+        Enumerate((_, d) =>
+        {
+            if ((d.Flags & 2) != 0) return; // software (Microsoft Basic Render Driver)
+            list.Add((new string(d.Description).TrimEnd('\0').Trim(), d.VendorId, ((ulong)(uint)d.AdapterLuid.HighPart << 32) | d.AdapterLuid.LowPart));
+        });
+        return list;
+    }
+
+    private delegate void AdapterVisitor(IntPtr adapter, DXGI_ADAPTER_DESC1 desc);
+
+    private static void Enumerate(AdapterVisitor visit)
+    {
         int hr = Native.CreateDXGIFactory1(IID_IDXGIFactory1, out var factory);
         if (hr < 0) throw new COMException("CreateDXGIFactory1 failed", hr);
-        var list = new List<GraphicsAdapterInfo>();
         try
         {
             var enumAdapters = (delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Vtbl(factory)[Factory1_EnumAdapters1];
@@ -63,18 +91,12 @@ public sealed unsafe class GraphicsSource : IGraphicsSource
                     DXGI_ADAPTER_DESC1 d;
                     hr = ((delegate* unmanaged[Stdcall]<IntPtr, DXGI_ADAPTER_DESC1*, int>)Vtbl(adapter)[Adapter1_GetDesc1])(adapter, &d);
                     if (hr < 0) continue;
-                    string desc = new string(d.Description).TrimEnd('\0').Trim();
-                    bool software = (d.Flags & 2) != 0;
-                    bool remote = (d.Flags & 1) != 0;
-                    var (uma, fl) = software ? (null, null) : QueryD3D12(adapter);
-                    list.Add(new GraphicsAdapterInfo(desc, d.VendorId, d.DeviceId, d.SubSysId, d.Revision,
-                        d.DedicatedVideoMemory, d.DedicatedSystemMemory, d.SharedSystemMemory, software, remote, uma, fl));
+                    visit(adapter, d);
                 }
                 finally { ReleaseCom(adapter); }
             }
         }
         finally { ReleaseCom(factory); }
-        return list;
     }
 
     private static (bool? Uma, string? FeatureLevel) QueryD3D12(IntPtr adapter)

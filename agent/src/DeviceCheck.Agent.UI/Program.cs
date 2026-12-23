@@ -14,6 +14,8 @@ internal static class Program
         // Elevated helper started by the tray app itself (UAC): read the memory controller and exit.
         // Handled before the single-instance mutex: the tray app is still running and waiting for the result.
         if (args is [MemoryTimingsService.HelperArgument, var outFile]) return MemoryTimingsService.RunHelper(outFile);
+        // Elevated CPU sensor helper (temperature, package power) for the stress tests; exits with the tray app.
+        if (args is [CpuPowerService.HelperArgument, var sensorFile, var parentPid]) return CpuPowerService.RunHelper(sensorFile, parentPid);
 
         using var mutex = new Mutex(true, MutexName, out bool first);
         if (!first)

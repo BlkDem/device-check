@@ -203,6 +203,61 @@ public partial class ContractTests
         }
     }
 
+    [Fact]
+    public void Every_stress_test_code_is_translated_on_the_site()
+    {
+        var codes = new HashSet<string>();
+        foreach (var x in Benchmarks.Cpu.CpuTestModes.All) codes.Add("cpu.mode." + x);
+        foreach (var x in Benchmarks.Cpu.CpuTestLoads.All) { codes.Add("cpu.load." + x); codes.Add("cpu.load_hint." + x); }
+        foreach (var x in Benchmarks.Cpu.CpuTestStates.All) codes.Add("cpu.state." + x);
+        foreach (var x in Benchmarks.Cpu.CpuTestPhases.All) codes.Add("cpu.phase." + x);
+        foreach (var x in Benchmarks.Cpu.CpuTestStopReasons.All) codes.Add("cpu.stop." + x);
+        // POST /api/sensors/cpu statuses and POST /api/cpu/test errors the page shows.
+        foreach (var x in new[] { "ok", "elevation_cancelled", "pawnio_not_installed", "unsupported_platform", "elevation_unavailable", "failed" }) codes.Add("cpu.sensor." + x);
+        foreach (var x in new[] { "already_running", "bad_mode", "bad_load", "bad_duration" }) codes.Add("cpu.err." + x);
+
+        // Sensor fields: every reason the CPU temperature can carry, and every note.
+        var cpu = new Monitoring.Sensors.CpuSample(10, 90, [new Monitoring.Sensors.CpuThreadSample(0, 0, 0, 10, 90, 3800)]);
+        var gpu = new Monitoring.Sensors.GpuSample(1, "GPU", 0x1002, 50, 60, null, 2000, 2500, 2800, 2800, 900, 40, 1200, 1, 1);
+        foreach (var reason in new[] { "requires_admin", "pawnio_not_installed", "unsupported_platform", "sensor_stopped", "elevation_unavailable" })
+            AddFieldCodes(codes, ReportJson.Serialize(Monitoring.Sensors.SensorHub.Build(cpu, [gpu], null, reason, DateTimeOffset.UnixEpoch)));
+        AddFieldCodes(codes, ReportJson.Serialize(Monitoring.Sensors.SensorHub.Build(null, [], new Monitoring.Sensors.CpuPowerSample(DateTimeOffset.UnixEpoch, 60, 30, "PawnIO"), "x", DateTimeOffset.UnixEpoch)));
+
+        foreach (var l in new Benchmarks.Cpu.CpuTest(new Benchmarks.Cpu.CpuTestOptions(), new OnBatteryTopology()).Snapshot().Limitations) codes.Add("lim." + l.Code);
+
+        foreach (var lang in new[] { "en", "ru" })
+        {
+            var dict = WebFile("web", "i18n", $"{lang}.ts");
+            var missing = codes.Where(c => !dict.Contains($"'{c}':")).Order().ToList();
+            Assert.True(missing.Count == 0, $"{lang}.ts is missing: {string.Join(", ", missing)}");
+        }
+    }
+
+    private static void AddFieldCodes(HashSet<string> codes, string json)
+    {
+        void Walk(JsonNode? n)
+        {
+            if (n is JsonObject o)
+            {
+                if (o.ContainsKey("confidence"))
+                {
+                    if ((string?)o["reason"] is { } reason) codes.Add("reason." + reason);
+                    if ((string?)o["note"] is { } note) codes.Add("note." + note);
+                }
+                foreach (var (_, v) in o) Walk(v);
+            }
+            else if (n is JsonArray a) foreach (var v in a) Walk(v);
+        }
+        Walk(JsonNode.Parse(json));
+    }
+
+    private sealed class OnBatteryTopology : Benchmarks.Cpu.ICpuTopology
+    {
+        public IReadOnlyList<Benchmarks.Cpu.LogicalCpu> Processors() => new Benchmarks.Cpu.SimpleTopology(2).Processors();
+        public void Pin(Benchmarks.Cpu.LogicalCpu cpu) { }
+        public bool? OnBattery() => true;
+    }
+
     [GeneratedRegex(@"export interface (\w+)(?:<[^>]*>)?\s*\{(.*?)\n\}", RegexOptions.Singleline)]
     private static partial Regex InterfaceRx();
 

@@ -34,6 +34,8 @@ internal static class Strings
     public static string UpToDate(string v) => L($"Установлена последняя версия ({v})", $"You have the latest version ({v})");
     public static string Updating => L("Загрузка обновления…", "Downloading the update…");
     public static string UpdateFailed(string msg) => L($"Обновление не удалось: {msg}", $"Update failed: {msg}");
+    public static string StopCpuTest => L("Остановить тест процессора", "Stop the CPU test");
+    public static string CpuTestRunning => L("идёт тест процессора", "CPU test running");
     public static string HealthTitle => L("Device Check: нужно внимание", "Device Check: attention needed");
     public static string MoreAlerts(int n) => L($"И ещё предупреждений: {n}. Подробности — на дашборде.", $"{n} more alert(s). Details on the dashboard.");
 

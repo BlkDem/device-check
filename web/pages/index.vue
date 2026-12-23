@@ -145,6 +145,7 @@ onBeforeUnmount(() => removeEventListener('hashchange', fromHash))
         :style="{ counterReset: `sec ${tabIndex}` }">
         <SectionCard v-if="current === 'cpu'" id="cpu" icon="cpu" :title="t('section.cpu')">
           <FieldList :defs="S.CPU_FIELDS" :data="report.cpu" />
+          <NuxtLink to="/cpu-test" class="test-link"><HwIcon name="cpu" :size="18" /><span><strong>{{ t('ct.h1') }}</strong><span class="dim">{{ t('dash.cpu_test') }}</span></span><span class="mono go">{{ t('tst.open') }} →</span></NuxtLink>
         </SectionCard>
 
         <SectionCard v-if="current === 'motherboard'" id="motherboard" icon="board" :title="t('section.motherboard')">
@@ -180,6 +181,7 @@ onBeforeUnmount(() => removeEventListener('hashchange', fromHash))
             <h3 v-if="report.gpu.length > 1">{{ t('gpu.adapter', { n: i + 1 }) }}</h3>
             <FieldList :defs="S.GPU_FIELDS" :data="g" />
           </div>
+          <NuxtLink to="/gpu-test" class="test-link"><HwIcon name="gpu" :size="18" /><span><strong>{{ t('gt.h1') }}</strong><span class="dim">{{ t('dash.gpu_test') }}</span></span><span class="mono go">{{ t('tst.open') }} →</span></NuxtLink>
         </SectionCard>
 
         <SectionCard v-if="current === 'storage'" id="storage" icon="storage" :title="t('section.storage')">
@@ -265,6 +267,15 @@ onBeforeUnmount(() => removeEventListener('hashchange', fromHash))
 .lg { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 
 .sec-title { margin-top: 10px; }
+.test-link {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px; color: var(--text); text-decoration: none;
+  background: rgba(25, 230, 255, .04); box-shadow: inset 2px 0 0 var(--magenta), inset 0 0 0 1px var(--border); clip-path: var(--chamfer-br);
+}
+.test-link:hover { text-decoration: none; background: rgba(25, 230, 255, .08); }
+.test-link > :deep(svg) { color: var(--magenta); flex: none; }
+.test-link > span:nth-child(2) { display: grid; gap: 2px; flex: 1; }
+.test-link .dim { font-size: 13px; }
+.test-link .go { color: var(--accent); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
 
 .cta { display: flex; align-items: center; gap: 14px; padding: 14px 16px; color: var(--text); text-decoration: none; box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px var(--accent-line); }
 .cta:hover { text-decoration: none; background: rgba(25, 230, 255, .05); }

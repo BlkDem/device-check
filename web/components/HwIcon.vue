@@ -25,6 +25,8 @@ const paths: Record<string, string> = {
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   folder: 'M3 6h6l2 2h10v11H3z',
   x: 'M6 6l12 12M18 6L6 18',
+  stop: 'M6 6h12v12H6z',
+  fullscreen: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
 }
 const d = computed(() => paths[props.name] ?? paths.info)
 </script>

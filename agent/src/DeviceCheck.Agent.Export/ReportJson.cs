@@ -73,6 +73,20 @@ public static class ReportJson
         return Path.GetFullPath(path);
     }
 
+    /// <summary>CpuTestReport → JSON (state while running, or the result).</summary>
+    public static string Serialize(Benchmarks.Cpu.CpuTestReport report, bool indented = true) =>
+        JsonSerializer.Serialize(report, indented ? Options : CompactOptions);
+
+    public static Benchmarks.Cpu.CpuTestReport? DeserializeCpuTest(string json) =>
+        JsonSerializer.Deserialize<Benchmarks.Cpu.CpuTestReport>(json, Options);
+
+    /// <summary>SensorsSnapshot → JSON (live readings; nothing in it identifies the machine beyond the adapter names).</summary>
+    public static string Serialize(Monitoring.Sensors.SensorsSnapshot snapshot, bool indented = true) =>
+        JsonSerializer.Serialize(snapshot, indented ? Options : CompactOptions);
+
+    public static Monitoring.Sensors.SensorsSnapshot? DeserializeSensors(string json) =>
+        JsonSerializer.Deserialize<Monitoring.Sensors.SensorsSnapshot>(json, Options);
+
     /// <summary>MemoryTimingsResult → JSON.</summary>
     public static string Serialize(MemoryTimingsResult result, bool indented = true) =>
         JsonSerializer.SerializeToNode(result, indented ? Options : CompactOptions)!.ToJsonString(indented ? Options : CompactOptions);

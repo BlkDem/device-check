@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="..\DeviceCheck.Agent.Core\DeviceCheck.Agent.Core.csproj" />
     <ProjectReference Include="..\DeviceCheck.Agent.Monitoring\DeviceCheck.Agent.Monitoring.csproj" />
+    <ProjectReference Include="..\DeviceCheck.Agent.Benchmarks\DeviceCheck.Agent.Benchmarks.csproj" />
   </ItemGroup>
 
   <ItemGroup>

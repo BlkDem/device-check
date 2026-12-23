@@ -17,6 +17,10 @@ useSeoMeta({ ogSiteName: 'Device Check', ogType: 'website', twitterCard: 'summar
     <footer class="ftr">
       <div class="container inner">
         <span>{{ t('footer.text') }}</span>
+        <nav class="flinks">
+          <NuxtLink to="/limitations">{{ t('nav.limitations') }}</NuxtLink>
+          <NuxtLink to="/privacy">{{ t('nav.privacy') }}</NuxtLink>
+        </nav>
         <span class="mono stage"><i aria-hidden="true" />{{ t('footer.stage') }}</span>
       </div>
     </footer>
@@ -40,6 +44,9 @@ useSeoMeta({ ogSiteName: 'Device Check', ogType: 'website', twitterCard: 'summar
   background: linear-gradient(90deg, transparent, var(--accent-line) 20%, var(--magenta-line) 80%, transparent);
 }
 .ftr .inner { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 18px; padding-bottom: 24px; }
+.ftr .flinks { display: flex; gap: 16px; font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .12em; }
+.ftr .flinks a { color: var(--text-2); }
+.ftr .flinks a:hover { color: var(--accent); }
 .ftr .stage {
   display: inline-flex; align-items: center; gap: 8px; text-transform: uppercase; letter-spacing: .14em; font-size: 11px; color: var(--text-2);
 }

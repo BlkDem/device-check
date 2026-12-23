@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using DeviceCheck.Agent.Benchmarks;
+using DeviceCheck.Agent.Benchmarks.Cpu;
 using DeviceCheck.Agent.Collectors;
 using DeviceCheck.Agent.Core.Collection;
 using DeviceCheck.Agent.Core.Model;
@@ -9,6 +10,7 @@ using DeviceCheck.Agent.LocalApi;
 using DeviceCheck.Agent.Monitoring.Battery;
 using DeviceCheck.Agent.Monitoring.Core;
 using DeviceCheck.Agent.Monitoring.Health;
+using DeviceCheck.Agent.Monitoring.Sensors;
 using DeviceCheck.Agent.Monitoring.Storage;
 using DeviceCheck.Agent.UI.Updates;
 using DeviceCheck.Agent.Windows;
@@ -32,10 +34,13 @@ internal sealed class TrayApp : ApplicationContext
     private bool _balloonOpensHealth;
     private readonly MemoryBenchmarkService _memoryBenchmark;
     private readonly MemoryTimingsService? _timings;
+    private readonly CpuPowerService _cpuPower;
+    private readonly SensorHub _sensorHub;
+    private readonly CpuTestService _cpuTest;
     private readonly IStaticSite? _site = LoadSite();
     private readonly NotifyIcon _icon;
     private readonly ContextMenuStrip _menu = new();
-    private readonly ToolStripMenuItem _status, _summary, _update, _open, _rescan, _save, _copy;
+    private readonly ToolStripMenuItem _status, _summary, _update, _open, _rescan, _save, _copy, _stopTest;
     private readonly UpdateService? _updates;
     private readonly HttpClient? _http;
     private readonly Action _releaseInstance;
@@ -67,6 +72,11 @@ internal sealed class TrayApp : ApplicationContext
             _timings = new MemoryTimingsService();
             _scans.Completed += r => _timings.Apply(r);
         }
+        // Live sensors and the CPU test (the GPU test runs in the browser; it only reads the sensors).
+        _cpuPower = new CpuPowerService(elevationAllowed: InstallKindDetector.Detect(AppContext.BaseDirectory) != InstallKind.Store);
+        _sensorHub = new SensorHub(() => new CpuSensorSource(), () => new GpuSensorSource(), _cpuPower);
+        _cpuTest = new CpuTestService(o => new CpuTest(o, new WindowsCpuTopology()), _sensorHub.Sample, version, () => _scans.Latest?.Cpu.Model.Value);
+        _cpuTest.RunningChanged += running => Ui(() => OnCpuTest(running));
         _scans.Progress += p => Ui(() => OnProgress(p));
         _scans.Completed += r => Ui(() => OnCompleted(r));
 
@@ -78,8 +88,9 @@ internal sealed class TrayApp : ApplicationContext
         _rescan = new ToolStripMenuItem(Strings.Rescan, null, (_, _) => Scan());
         _save = new ToolStripMenuItem(Strings.SaveJson, null, async (_, _) => await SaveJsonAsync()) { Enabled = false };
         _copy = new ToolStripMenuItem(Strings.CopyJson, null, (_, _) => CopyJson()) { Enabled = false };
+        _stopTest = new ToolStripMenuItem(Strings.StopCpuTest, null, (_, _) => _cpuTest.StopFromTray()) { Visible = false, Font = new Font(_menu.Font, FontStyle.Bold) };
         var exit = new ToolStripMenuItem(Strings.Exit, null, async (_, _) => await ExitAsync());
-        _menu.Items.AddRange([title, _status, _summary, _update, new ToolStripSeparator(), _open, _rescan, new ToolStripSeparator(), _save, _copy, new ToolStripSeparator(), exit]);
+        _menu.Items.AddRange([title, _status, _summary, _update, _stopTest, new ToolStripSeparator(), _open, _rescan, new ToolStripSeparator(), _save, _copy, new ToolStripSeparator(), exit]);
 
         _icon = new NotifyIcon
         {
@@ -123,6 +134,9 @@ internal sealed class TrayApp : ApplicationContext
                 MemoryBenchmark = _memoryBenchmark.RunJsonAsync,
                 LatestMemoryBenchmark = () => _memoryBenchmark.Latest,
                 MemoryTimings = _timings is null ? null : ReadTimingsAsync,
+                Sensors = () => ReportJson.Serialize(_sensorHub.Sample(), indented: false),
+                EnableCpuSensors = _cpuPower.StartAsync,
+                CpuTest = _cpuTest,
                 Site = _site,
             });
         }
@@ -308,6 +322,7 @@ internal sealed class TrayApp : ApplicationContext
         _exiting = true;
         _lifetime.Cancel();
         _icon.Visible = false;
+        StopTests();
         if (_api is not null) await _api.DisposeAsync();
         _releaseInstance(); // the installer waits for the agent's mutex (AppMutex) to disappear
         try
@@ -354,6 +369,21 @@ internal sealed class TrayApp : ApplicationContext
         _rescan.Enabled = _save.Enabled = _copy.Enabled = true;
         _icon.Text = Clip($"Device Check Agent — {_status.Text}");
         if (!_siteOpenedOnStart && _api is null) Notify(_status.Text);
+    }
+
+    /// <summary>While a CPU test runs, the menu offers to stop it and the icon says so.</summary>
+    private void OnCpuTest(bool running)
+    {
+        if (_exiting) return;
+        _stopTest.Visible = running;
+        _icon.Text = Clip(running ? $"Device Check Agent — {Strings.CpuTestRunning}" : $"Device Check Agent — {_status.Text}");
+    }
+
+    /// <summary>Stops a running CPU test and the CPU sensor helper: nothing keeps loading the PC after Exit.</summary>
+    private void StopTests()
+    {
+        _cpuTest.Dispose();
+        _cpuPower.Stop();
     }
 
     private void OpenSite() => OpenSite(null);
@@ -413,6 +443,7 @@ internal sealed class TrayApp : ApplicationContext
         _exiting = true;
         _lifetime.Cancel();
         _icon.Visible = false;
+        StopTests();
         if (_api is not null) await _api.DisposeAsync(); // closes the port before the process ends
         ExitThread();
     }
@@ -464,7 +495,10 @@ internal sealed class TrayApp : ApplicationContext
             _icon.Visible = false;
             _icon.Dispose();
             _menu.Dispose();
+            StopTests();
             if (_api is not null) _api.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            _sensorHub.Dispose();
+            _cpuPower.Dispose();
             _updates?.Dispose();
             _http?.Dispose();
         }

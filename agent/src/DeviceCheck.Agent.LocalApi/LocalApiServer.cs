@@ -56,15 +56,40 @@ public sealed class LocalApiOptions
     /// </summary>
     public Func<CancellationToken, Task<string>>? InstallUpdate { get; init; }
 
+    /// <summary>Live sensors (SensorsSnapshot JSON), sampled at most about once a second. Null = endpoint disabled.</summary>
+    public Func<string>? Sensors { get; init; }
+
+    /// <summary>
+    /// Starts the elevated CPU sensor helper (UAC prompt on the desktop); returns a status code (ok, elevation_cancelled,
+    /// pawnio_not_installed, unsupported_platform, elevation_unavailable, failed). Null = endpoint disabled.
+    /// </summary>
+    public Func<CancellationToken, Task<string>>? EnableCpuSensors { get; init; }
+
+    /// <summary>CPU benchmark / stress test. Null = endpoints disabled.</summary>
+    public ICpuTestEndpoint? CpuTest { get; init; }
+
     /// <summary>Dashboard served by the agent itself at "/" (same origin as the API: no browser local-network prompt).</summary>
     public IStaticSite? Site { get; init; }
+}
+
+/// <summary>CPU test operations behind /api/cpu/test (parameters come from the query string: the API takes no bodies).</summary>
+public interface ICpuTestEndpoint
+{
+    /// <summary>Starts a test: JSON of its state, or an error code (already_running, bad_mode, bad_load, bad_duration).</summary>
+    (string? Json, string? Error) Start(string? mode, string? load, string? seconds);
+    /// <summary>State of the current or last test (timeline from index <paramref name="since"/>); null when there was none.</summary>
+    string? Status(int since);
+    /// <summary>Stops the running test; its state, or null when there was none.</summary>
+    string? Stop();
+    /// <summary>The rendered picture (PNG), or null.</summary>
+    byte[]? Png();
 }
 
 /// <summary>
 /// Optional localhost API for the Device Check site.
 /// Security model: loopback-only socket, Host header check (DNS rebinding), exact-match Origin allow-list with
-/// restricted CORS, a random per-run bearer token for everything except status/version, fixed set of read-only
-/// endpoints (no commands, no file system access), tiny request size limits.
+/// restricted CORS, a random per-run bearer token for everything except status/version, fixed set of endpoints (reads, plus
+/// starting the agent's own tests; no file system access, no arbitrary commands), tiny request size limits.
 /// </summary>
 public sealed class LocalApiServer : IAsyncDisposable
 {
@@ -202,7 +227,8 @@ public sealed class LocalApiServer : IAsyncDisposable
             case "/api/version" when get:
                 await Json(res, new { _options.AgentVersion, SchemaVersion = SchemaInfo.Version, ApiVersion });
                 return;
-            case "/api/status" or "/api/version" or "/api/scan" or "/api/report" or "/api/storage" or "/api/battery" or "/api/memory/benchmark" or "/api/update/install" or "/api/memory/timings":
+            case "/api/status" or "/api/version" or "/api/scan" or "/api/report" or "/api/storage" or "/api/battery" or "/api/memory/benchmark" or "/api/update/install" or "/api/memory/timings"
+                or "/api/sensors" or "/api/sensors/cpu" or "/api/cpu/test" or "/api/cpu/test/stop" or "/api/cpu/test/image":
             case var p when p.StartsWith("/api/report/", StringComparison.Ordinal):
                 break;
             default:
@@ -282,6 +308,59 @@ public sealed class LocalApiServer : IAsyncDisposable
             res.ContentType = "application/json; charset=utf-8";
             await res.WriteAsync(json, Encoding.UTF8);
         }
+        else if (path == "/api/sensors" && get)
+        {
+            if (_options.Sensors is null) { await Error(res, 404, "not_available"); return; }
+            string json;
+            try { json = _options.Sensors(); }
+            catch (Exception) { await Error(res, 500, "sensors_failed"); return; }
+            res.ContentType = "application/json; charset=utf-8";
+            await res.WriteAsync(json, Encoding.UTF8);
+        }
+        else if (path == "/api/sensors/cpu" && post)
+        {
+            if (_options.EnableCpuSensors is null) { await Error(res, 404, "not_available"); return; }
+            string code;
+            try { code = await _options.EnableCpuSensors(_lifetime.Token); }
+            catch (Exception e) when (e is not OperationCanceledException) { code = "failed"; }
+            await Json(res, new { Status = code });
+        }
+        else if (path == "/api/cpu/test" && (get || post))
+        {
+            if (_options.CpuTest is not { } test) { await Error(res, 404, "not_available"); return; }
+            if (post)
+            {
+                var (json, error) = test.Start(req.Query["mode"].FirstOrDefault(), req.Query["load"].FirstOrDefault(), req.Query["seconds"].FirstOrDefault());
+                if (json is null) { await Error(res, error == "already_running" ? 409 : 400, error ?? "bad_request"); return; }
+                res.ContentType = "application/json; charset=utf-8";
+                await res.WriteAsync(json, Encoding.UTF8);
+            }
+            else
+            {
+                int since = int.TryParse(req.Query["since"].FirstOrDefault(), out var n) && n > 0 ? n : 0;
+                var json = test.Status(since);
+                if (json is null) { await Error(res, 404, "no_test"); return; }
+                res.ContentType = "application/json; charset=utf-8";
+                await res.WriteAsync(json, Encoding.UTF8);
+            }
+        }
+        else if (path == "/api/cpu/test/stop" && post)
+        {
+            if (_options.CpuTest is not { } test) { await Error(res, 404, "not_available"); return; }
+            var json = test.Stop();
+            if (json is null) { await Error(res, 404, "no_test"); return; }
+            res.ContentType = "application/json; charset=utf-8";
+            await res.WriteAsync(json, Encoding.UTF8);
+        }
+        else if (path == "/api/cpu/test/image" && get)
+        {
+            if (_options.CpuTest is not { } test) { await Error(res, 404, "not_available"); return; }
+            var png = test.Png();
+            if (png is null) { await Error(res, 404, "no_test"); return; }
+            res.ContentType = "image/png";
+            res.ContentLength = png.Length;
+            await res.Body.WriteAsync(png);
+        }
         else if (path == "/api/update/install" && post)
         {
             if (_options.InstallUpdate is null) { await Error(res, 404, "not_available"); return; }
@@ -299,7 +378,12 @@ public sealed class LocalApiServer : IAsyncDisposable
         }
         else
         {
-            res.Headers.Allow = path switch { "/api/scan" or "/api/update/install" or "/api/memory/timings" => "POST", "/api/memory/benchmark" => "GET, POST", _ => "GET" };
+            res.Headers.Allow = path switch
+            {
+                "/api/scan" or "/api/update/install" or "/api/memory/timings" or "/api/sensors/cpu" or "/api/cpu/test/stop" => "POST",
+                "/api/memory/benchmark" or "/api/cpu/test" => "GET, POST",
+                _ => "GET",
+            };
             await Error(res, 405, "method_not_allowed");
         }
     }
@@ -351,6 +435,9 @@ public sealed class LocalApiServer : IAsyncDisposable
         if (_options.MemoryBenchmark is not null) f.Add("memory_benchmark");
         if (_options.Update is not null) f.Add("update");
         if (_options.MemoryTimings is not null) f.Add("memory_timings");
+        if (_options.Sensors is not null) f.Add("sensors");
+        if (_options.EnableCpuSensors is not null) f.Add("cpu_sensors");
+        if (_options.CpuTest is not null) f.Add("cpu_test");
         return [.. f];
     }
 
